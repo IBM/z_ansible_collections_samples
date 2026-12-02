@@ -115,6 +115,8 @@ often repeated and in need of automation.
     - [Discover registered Db2 subsystems](zos_subsystems/db2/db2_discover_subsystems)
   - [IMS](zos_subsystems/ims)
     - [Enable IMS catalog and managed ACBs](zos_subsystems/ims/enable_catalog_macb)
+- Event-Driven Ansible
+  - [Provision Event-Driven Ansible (EDA) on Ansible Automation Platform (AAP) for z/OS](eda/ibm_eda_zos_aap_config)
 - Software Installation
   - [SMP/E Playbooks](https://github.com/IBM/z_ansible_collections_samples/tree/master/zos_concepts/software_management)
   - [z/OS Debugger Installation and Configuration Automation](z_system_automation/zos_debugger_install_config_automation)
