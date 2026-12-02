@@ -1,0 +1,10 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+# Install on the control node: ansible-galaxy collection install -r requirements.yml
+collections:
+  - name: ansible.controller   # Controller objects (inventory, credentials, projects, templates, RBAC)
+    version: "4.8.12"
+  - name: ansible.eda          # EDA objects (credentials, project, DE, activation)
+    version: "2.12.1"

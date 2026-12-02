@@ -1,0 +1,22 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+# Main playbook.
+# Run: ansible-playbook setup.yml --ask-vault-pass
+- name: Configure EDA on AAP 2.6
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+    - vars/secrets.yml
+  tasks:
+    - name: Preflight checks
+      ansible.builtin.import_tasks: tasks/preflight.yml
+    - name: Build and push the decision environment image
+      ansible.builtin.import_tasks: tasks/build_de.yml
+    - name: Configure Automation Controller
+      ansible.builtin.import_tasks: tasks/controller.yml
+    - name: Configure Event-Driven Ansible
+      ansible.builtin.import_tasks: tasks/eda.yml
