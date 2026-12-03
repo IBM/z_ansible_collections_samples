@@ -1,0 +1,68 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+# =============================================================================
+# Decision Environment (DE) image build and push phase.
+# Creates execution-environment.yml, logs into the registry, runs
+# ansible-builder and pushes the image.
+#
+# With -e de_skip_rebuild=true, the whole phase is skipped when the image
+# already exists locally. Registry credentials are validated in preflight.yml.
+# =============================================================================
+
+- name: Check if the decision environment image already exists locally
+  ansible.builtin.command:
+    cmd: "podman images -q {{ de.image_url }}"
+  register: _de_image_check
+  changed_when: false
+  failed_when: false
+
+- name: Build and push the decision environment image
+  when: not (de_skip_rebuild | default(false) | bool and _de_image_check.stdout | trim | length > 0)
+  block:
+    - name: Create build directory for the decision environment
+      ansible.builtin.file:
+        path: "{{ de.build_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Generate execution-environment.yml from template
+      ansible.builtin.template:
+        src: templates/execution-environment.yml.j2
+        dest: "{{ de.build_dir }}/execution-environment.yml"
+        mode: '0644'
+
+    - name: Log in to container registry
+      ansible.builtin.command:
+        cmd: >-
+          podman login
+          {{ '' if registry.tls_verify | default(true) | bool else '--tls-verify=false' }}
+          {{ registry.host }}
+          -u "{{ registry.username }}"
+          --password-stdin
+        stdin: "{{ registry.password }}"
+      changed_when: true
+      no_log: true
+
+    - name: Run ansible-builder to build decision environment image
+      ansible.builtin.command:
+        cmd: >-
+          ansible-builder build
+          -f "{{ de.build_dir }}/execution-environment.yml"
+          -c "{{ de.build_dir }}"
+          -t "{{ de.image_url }}"
+          --extra-build-cli-args="--platform=linux/amd64"
+      changed_when: true
+
+    - name: Push decision environment image to registry
+      ansible.builtin.command:
+        cmd: >-
+          podman push
+          {{ '' if registry.tls_verify | default(true) | bool else '--tls-verify=false' }}
+          "{{ de.image_url }}"
+      changed_when: true
+
+- name: Print decision environment image reference
+  ansible.builtin.debug:
+    msg: "Decision Environment image reference: {{ de.image_url }}"

@@ -1,0 +1,40 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+version: {{ de.builder_version | default(3) }}
+
+images:
+  base_image:
+    name: "{{ de.base_image }}"
+
+options:
+  package_manager_path: {{ de.package_manager_path | default('/usr/bin/microdnf') }}
+
+dependencies:
+  ansible_core:
+    package_pip: ansible-core
+  ansible_runner:
+    package_pip: ansible-runner
+{% if de.collections is defined and de.collections | length > 0 %}
+  galaxy:
+    collections:
+{% for collection in de.collections %}
+      - name: {{ collection.name }}
+{% if collection.version is defined %}
+        version: "{{ collection.version }}"
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if de.python_packages is defined and de.python_packages | length > 0 %}
+  python:
+{% for pkg in de.python_packages %}
+    - {{ pkg }}
+{% endfor %}
+{% endif %}
+{% if de.system_packages is defined and de.system_packages | length > 0 %}
+  system:
+{% for pkg in de.system_packages %}
+    - {{ pkg }}
+{% endfor %}
+{% endif %}

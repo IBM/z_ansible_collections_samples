@@ -1,0 +1,184 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+# =============================================================================
+# EDA configuration (ansible.eda collection, plain tasks).
+#
+# Requires the _aap_base_url fact from tasks/preflight.yml.
+#
+# Connection settings are applied once through module_defaults for the
+# ansible.eda action group.
+#
+# The activation gets the AAP credential through `eda_credentials`, a list of
+# EDA credential names (see activation.credentials in vars/main.yml).
+# =============================================================================
+
+- name: Configure EDA controller objects
+  module_defaults:
+    group/ansible.eda.eda:
+      controller_host: "{{ _aap_base_url }}"
+      controller_token: "{{ aap_token }}"
+      validate_certs: "{{ aap_validate_certs | default(true) | bool }}"
+      request_timeout: "{{ aap_request_timeout | default(60) | float }}"
+  block:
+
+    # -------------------------------------------------------------------------
+    # 1. Red Hat Ansible Automation Platform credential
+    #    Credential type name is the built-in "Red Hat Ansible Automation
+    #    Platform" (verified in EDA UI / API). The `inputs` fields accepted by
+    #    that built-in type are: host, oauth_token, username, password,
+    #    verify_ssl, request_timeout (error message from AAP 2.6; `token` is rejected).
+    # -------------------------------------------------------------------------
+    - name: Create EDA – Red Hat AAP credential
+      ansible.eda.credential:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ eda_credentials.aap.name }}"
+        description: "{{ eda_credentials.aap.description | default('Lets rulebooks launch Controller templates') }}"
+        organization_name: "{{ aap_organization }}"
+        credential_type_name: "Red Hat Ansible Automation Platform"
+        inputs:
+          host: "{{ eda_credentials.aap.host }}"
+          oauth_token: "{{ eda_credentials.aap.token }}"
+          verify_ssl: "{{ eda_credentials.aap.verify_ssl | default(true) | bool }}"
+        state: present
+      no_log: true
+
+    # -------------------------------------------------------------------------
+    # 2. Container registry credential (pull credential for the DE image).
+    #    Built-in EDA credential type: "Container Registry".
+    #    Inputs: host, username, password.
+    # -------------------------------------------------------------------------
+    - name: Create EDA – container registry credential
+      ansible.eda.credential:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ eda_credentials.registry.name }}"
+        description: "{{ eda_credentials.registry.description | default('Pull credential for the decision environment image') }}"
+        organization_name: "{{ aap_organization }}"
+        credential_type_name: "Container Registry"
+        inputs:
+          host: "{{ eda_credentials.registry.host }}"
+          username: "{{ eda_credentials.registry.username }}"
+          password: "{{ eda_credentials.registry.password }}"
+        state: present
+      no_log: true
+
+    # -------------------------------------------------------------------------
+    # 3. EDA project (same Git repo as the Controller project).
+    # -------------------------------------------------------------------------
+    - name: Create EDA project from the Git repository
+      ansible.eda.project:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ eda_project.name }}"
+        description: "{{ eda_project.description | default(omit) }}"
+        organization_name: "{{ aap_organization }}"
+        url: "{{ eda_project.url }}"
+        scm_branch: "{{ eda_project.branch | default(omit) }}"
+        update_revision_on_launch: "{{ eda_project.update_revision_on_launch | default(false) | bool }}"
+        state: present
+
+    # -------------------------------------------------------------------------
+    # 4. Decision environment (image pushed by tasks/build_de.yml).
+    #    The registry pull credential is always attached.
+    # -------------------------------------------------------------------------
+    - name: Create EDA decision environment
+      ansible.eda.decision_environment:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ de.name }}"
+        description: "{{ de.description | default('Decision environment for z/OS Kafka rulebook') }}"
+        organization_name: "{{ aap_organization }}"
+        image_url: "{{ de.image_url }}"
+        credential: "{{ eda_credentials.registry.name }}"
+        pull_policy: always
+        state: present
+
+    # -------------------------------------------------------------------------
+    # 5. Rulebook activation.
+    #
+    #    eda_credentials: EDA credential names from activation.credentials
+    #      (the AAP credential). The registry credential belongs to the
+    #      decision environment, not the activation.
+    #
+    #    extra_vars: activation.extra_vars, passed as a YAML string (the module
+    #      accepts str, not dict).
+    #
+    #    The module has no wait for the "running" status, so a polling loop
+    #    (step 6) runs after creation, unless activation.enabled is false.
+    # -------------------------------------------------------------------------
+    - name: Record whether the activation is enabled
+      ansible.builtin.set_fact:
+        eda_activation_enabled: "{{ activation.enabled | default(true) | bool }}"
+
+    - name: Create rulebook activation
+      ansible.eda.rulebook_activation:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ activation.name }}"
+        description: "{{ activation.description | default(omit) }}"
+        organization_name: "{{ aap_organization }}"
+        project_name: "{{ activation.project }}"
+        rulebook_name: "{{ activation.rulebook }}"
+        decision_environment_name: "{{ de.name }}"
+        eda_credentials: "{{ activation.credentials }}"
+        extra_vars: "{{ activation.extra_vars | to_nice_yaml }}"
+        restart_policy: "{{ activation.restart_policy | default('on-failure') }}"
+        log_level: "{{ activation.log_level | default('info') }}"
+        restart_on_project_update: "{{ activation.restart_on_project_update | default(false) | bool }}"
+        state: "{{ 'enabled' if eda_activation_enabled else 'disabled' }}"
+      register: _eda_activation_result
+
+    - name: Record EDA activation ID fact
+      ansible.builtin.set_fact:
+        eda_activation_id: "{{ _eda_activation_result.id }}"
+
+    # -------------------------------------------------------------------------
+    # 6. Wait for the activation to reach "running" status (skipped when
+    #    activation.enabled is false, because a disabled activation never runs).
+    #    ansible.eda.rulebook_activation has no built-in wait parameter, so
+    #    we poll the EDA API via uri. The EDA API prefix is /api/eda/v1
+    #    (verified from the collection's module_utils/client.py).
+    #    Polling interval: 10 s; total wait: activation.wait_timeout seconds.
+    # -------------------------------------------------------------------------
+    - name: Wait for rulebook activation to reach running status
+      ansible.builtin.uri:
+        url: "{{ _aap_base_url }}/api/eda/v1/activations/{{ eda_activation_id }}/"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ aap_token }}"
+        validate_certs: "{{ aap_validate_certs | default(true) | bool }}"
+        timeout: "{{ aap_request_timeout | default(60) | int }}"
+        status_code:
+          - 200
+      register: _eda_activation_status
+      until: >-
+        _eda_activation_status.json is defined and
+        _eda_activation_status.json.status in ['running', 'failed', 'error', 'completed']
+      retries: "{{ ((activation.wait_timeout | default(300) | int) / 10) | int }}"
+      delay: 10
+      when: eda_activation_enabled
+
+    - name: Assert activation reached running status
+      when: eda_activation_enabled
+      ansible.builtin.assert:
+        that:
+          - _eda_activation_status.json.status == 'running'
+        fail_msg: >-
+          Rulebook activation '{{ activation.name }}' (ID {{ eda_activation_id }}) did not reach
+          'running' status within {{ activation.wait_timeout | default(300) }} seconds.
+          Final status: {{ _eda_activation_status.json.status | default('unknown') }}.
+          Status message: {{ _eda_activation_status.json.status_message | default('none') }}.
+          Check the activation logs in EDA at: {{ _aap_base_url }}/api/eda/v1/activations/{{ eda_activation_id }}/
+        success_msg: >-
+          Rulebook activation '{{ activation.name }}' is running (ID {{ eda_activation_id }}).
+
+    # -------------------------------------------------------------------------
+    # 7. Summary
+    # -------------------------------------------------------------------------
+    - name: Print EDA configuration summary
+      ansible.builtin.debug:
+        msg: |
+          EDA configuration complete.
+            Activation  : {{ activation.name }} (ID: {{ eda_activation_id }}, status: {{ _eda_activation_status.json.status | default('disabled') }})
+            Project     : {{ eda_project.name }}
+            DE          : {{ de.name }} ({{ de.image_url }})
+            AAP cred    : {{ eda_credentials.aap.name }}
+            EDA API     : {{ _aap_base_url }}/api/eda/v1/activations/{{ eda_activation_id }}/

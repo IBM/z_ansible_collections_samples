@@ -1,0 +1,218 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+# =============================================================================
+# Preflight checks: validates required variables, control node tools,
+# AAP API reachability, token authentication, and organization existence.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. Validate variables
+# -----------------------------------------------------------------------------
+# _aap_base_url must exist first: vars/main.yml (eda_credentials.aap.host) uses
+# it, so the checks below fail with "undefined" if it is set any later.
+- name: Normalize AAP base URL
+  ansible.builtin.set_fact:
+    _aap_base_url: "{{ aap_host | default('') | regex_replace('/+$', '') }}"
+
+# Every variable below must be set, non-blank and not the CHANGE_ME placeholder.
+# All problems are reported at once.
+- name: Assert required variables are set
+  vars:
+    _required:
+      aap_host: "{{ aap_host | default('') }}"
+      aap_token: "{{ aap_token | default('') }}"
+      aap_organization: "{{ aap_organization | default('') }}"
+      aap_inventory.name: "{{ aap_inventory.name | default('') }}"
+      zos_ssh_user: "{{ zos_ssh_user | default('') }}"
+      machine_credential.name: "{{ machine_credential.name | default('') }}"
+      machine_credential.username: "{{ machine_credential.username | default('') }}"
+      project.name: "{{ project.name | default('') }}"
+      project.scm_url: "{{ project.scm_url | default('') }}"
+      eda_launch_user: "{{ eda_launch_user | default('') }}"
+      registry.host: "{{ registry.host | default('') }}"
+      registry.namespace: "{{ registry.namespace | default('') }}"
+      registry.username: "{{ registry.username | default('') }}"
+      registry.password: "{{ registry.password | default('') }}"
+      de.name: "{{ de.name | default('') }}"
+      alert_email.sender: "{{ alert_email.sender | default('') }}"
+      alert_email.smtp_server: "{{ alert_email.smtp_server | default('') }}"
+      kafka.host: "{{ kafka.host | default('') }}"
+      kafka.bootstrap_servers: "{{ kafka.bootstrap_servers | default('') }}"
+      kafka.topic: "{{ kafka.topic | default('') }}"
+      eda_credentials.aap.name: "{{ eda_credentials.aap.name | default('') }}"
+      eda_credentials.aap.token: "{{ eda_credentials.aap.token | default('') }}"
+      activation.name: "{{ activation.name | default('') }}"
+      activation.rulebook: "{{ activation.rulebook | default('') }}"
+    _missing: >-
+      {{ _required | dict2items
+         | selectattr('value', 'match', '^\s*(CHANGE_ME)?\s*$')
+         | map(attribute='key') | list }}
+  ansible.builtin.assert:
+    that: _missing | length == 0
+    fail_msg: >-
+      Missing, blank or CHANGE_ME values: {{ _missing | join(', ') }}.
+      Set them in vars/main.yml, or in vars/secrets.yml for the vault_* secrets
+      (aap_token, registry.username, registry.password, eda_credentials.aap.token).
+      'aap_host' must be your gateway URL, e.g. https://aap.example.com (no trailing slash).
+
+- name: Assert at least one named z/OS host is defined
+  ansible.builtin.assert:
+    that:
+      - zos_hosts | default([]) | length > 0
+      - zos_hosts | map(attribute='name', default='') | map('trim') | select('equalto', '') | list | length == 0
+    fail_msg: "'zos_hosts' must be a non-empty list and every host needs a 'name'."
+
+- name: Assert the Machine credential has an SSH key or a password
+  ansible.builtin.assert:
+    that:
+      - >-
+        machine_credential.ssh_key_data | default('') | trim | length > 0 or
+        machine_credential.password | default('') | trim | length > 0
+    fail_msg: >-
+      Provide 'vault_machine_ssh_key' or 'vault_machine_password' in vars/secrets.yml.
+
+- name: Assert no CHANGE_ME placeholders remain in the configuration
+  ansible.builtin.assert:
+    that: "'CHANGE_ME' not in (lookup('ansible.builtin.vars', item, default='') | to_json)"
+    fail_msg: "'{{ item }}' in vars/main.yml still contains the CHANGE_ME placeholder."
+    quiet: true
+  loop:
+    - aap_host
+    - aap_organization
+    - aap_inventory
+    - zos_hosts
+    - zos_ssh_user
+    - machine_credential
+    - project
+    - alert_email
+    - job_templates
+    - workflow_templates
+    - eda_launch_user
+    - registry
+    - de
+    - kafka
+    - eda_credentials
+    - eda_project
+    - activation
+
+# -----------------------------------------------------------------------------
+# 2. Verify control node tools
+# -----------------------------------------------------------------------------
+- name: Check control node tools
+  ansible.builtin.command: "{{ item }} --version"
+  loop:
+    - ansible-builder
+    - podman
+  register: _tool_check
+  changed_when: false
+  failed_when: false
+
+- name: Assert control node tools are installed
+  ansible.builtin.assert:
+    that: item.rc == 0
+    fail_msg: >-
+      '{{ item.item }}' was not found or failed to run on the control node (rc={{ item.rc }}).
+      Error: {{ item.stderr | default(item.msg | default('command not found')) }}.
+      Install it and make sure it is on the PATH.
+    success_msg: "{{ item.item }} is available ({{ item.stdout }})."
+  loop: "{{ _tool_check.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# -----------------------------------------------------------------------------
+# 3. Verify AAP API reachability and token validity
+# -----------------------------------------------------------------------------
+- name: Probe AAP API reachability and token validity (Gateway / Controller API)
+  ansible.builtin.uri:
+    url: "{{ _aap_base_url }}/api/controller/v2/me/"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ aap_token }}"
+    validate_certs: "{{ aap_validate_certs | default(true) | bool }}"
+    timeout: "{{ aap_request_timeout | default(60) | int }}"
+    status_code:
+      - 200
+      - 401
+      - 403
+      - 404
+  register: _aap_me_check
+  failed_when: false
+
+- name: Fallback probe for standalone Controller /api/v2/me/ if gateway route returned 404
+  ansible.builtin.uri:
+    url: "{{ _aap_base_url }}/api/v2/me/"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ aap_token }}"
+    validate_certs: "{{ aap_validate_certs | default(true) | bool }}"
+    timeout: "{{ aap_request_timeout | default(60) | int }}"
+    status_code:
+      - 200
+      - 401
+      - 403
+      - 404
+  register: _aap_me_fallback
+  when: _aap_me_check.status is defined and _aap_me_check.status == 404
+  failed_when: false
+
+- name: Resolve active Controller API route prefix and authentication response
+  ansible.builtin.set_fact:
+    _aap_controller_api_prefix: >-
+      {{
+        '/api/controller/v2'
+        if (_aap_me_check.status is defined and _aap_me_check.status != 404 and _aap_me_check.status != -1)
+        else '/api/v2'
+      }}
+    _aap_auth_result: >-
+      {{
+        _aap_me_check
+        if (_aap_me_check.status is defined and _aap_me_check.status != 404 and _aap_me_check.status != -1)
+        else (_aap_me_fallback | default(_aap_me_check))
+      }}
+
+- name: Assert AAP API is reachable and token is valid
+  ansible.builtin.assert:
+    that: _aap_auth_result.status | default(-1) == 200
+    fail_msg: >-
+      {% if _aap_auth_result.status is not defined or _aap_auth_result.status == -1 %}
+      Failed to connect to AAP API at {{ aap_host }}. Please check network reachability, URL,
+      and 'aap_validate_certs'. Details: {{ _aap_auth_result.msg | default('Connection failed') }}
+      {% elif _aap_auth_result.status in [401, 403] %}
+      AAP token authentication failed against {{ aap_host }} (HTTP {{ _aap_auth_result.status }}).
+      Please check that 'aap_token' (or 'vault_aap_token') is valid and not expired.
+      {% else %}
+      AAP API returned unexpected HTTP status {{ _aap_auth_result.status }} at {{ aap_host }}.
+      Details: {{ _aap_auth_result.json | default(_aap_auth_result.msg | default('Unknown error')) }}
+      {% endif %}
+    success_msg: "AAP API at {{ aap_host }} is reachable and token is valid (authenticated as '{{ _aap_auth_result.json.username | default('user') }}')."
+
+# -----------------------------------------------------------------------------
+# 4. Verify target organization exists in AAP
+# -----------------------------------------------------------------------------
+- name: Query target organization in AAP Controller
+  ansible.builtin.uri:
+    url: "{{ _aap_base_url }}{{ _aap_controller_api_prefix }}/organizations/?name={{ aap_organization | urlencode }}"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ aap_token }}"
+    validate_certs: "{{ aap_validate_certs | default(true) | bool }}"
+    timeout: "{{ aap_request_timeout | default(60) | int }}"
+    status_code:
+      - 200
+  register: _aap_org_check
+  failed_when: false
+
+- name: Assert target organization exists in AAP
+  ansible.builtin.assert:
+    that: _aap_org_check.json.count | default(0) | int > 0
+    fail_msg: >-
+      {% if _aap_org_check.status | default(0) != 200 %}
+      Failed to query organization '{{ aap_organization }}' in AAP
+      (HTTP {{ _aap_org_check.status | default('unknown') }}).
+      Details: {{ _aap_org_check.msg | default(_aap_org_check.json | default('Error')) }}
+      {% else %}
+      Organization '{{ aap_organization }}' was not found in AAP. Please create the organization in AAP first or update 'aap_organization' in vars/main.yml.
+      {% endif %}
+    success_msg: "Target organization '{{ aap_organization }}' exists in AAP (ID: {{ _aap_org_check.json.results[0].id }})."
