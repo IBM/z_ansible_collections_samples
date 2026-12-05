@@ -85,7 +85,7 @@ If you are unfamiliar with playbooks, you can review our
 
 > **_NOTE:_** Values set to `CHANGE_ME` in [vars/main.example.yml](vars/main.example.yml) are marked `REQUIRED` and must be replaced. The preflight checks fail the run if any are left unchanged. Values marked `REVIEW` (such as the z/OS install paths, the organization, the registry host and the Kafka port) are example values that are not checked, so confirm them for your environment.
 
-1. Install the collections. `ansible.controller` is downloaded from Red Hat Automation Hub, so provide the Hub token through the environment first. See [ansible.cfg](ansible.cfg).
+1. Install the collections. Uncomment `ansible.controller` in the `requirements.yml` file. `ansible.controller` is downloaded from Red Hat Automation Hub, so provide the Hub token through the environment first. See [ansible.cfg](ansible.cfg).
 
 ```bash
 export ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN=<token>

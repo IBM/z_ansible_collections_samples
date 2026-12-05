@@ -7,4 +7,4 @@ collections:
   # - name: ansible.controller   # Controller objects (inventory, credentials, projects, templates, RBAC)
   #   version: "4.8.12"
   - name: ansible.eda          # EDA objects (credentials, project, DE, activation)
-    version: "2.12.1"
+    version: "2.13.0"
