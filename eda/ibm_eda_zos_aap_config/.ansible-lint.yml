@@ -1,0 +1,35 @@
+################################################################################
+# Copyright IBM Corporation 2026
+################################################################################
+
+################################################################################
+# ansible-lint configuration for eda/
+#
+# This file overrides the root .ansible-lint for this project only.
+# Settings here are MERGED with the root config — they do not replace it.
+# The root .ansible-lint at the repo root remains the global fallback.
+#
+# To revert: delete this file. All exclusions below would need to be moved
+# back to the root .ansible-lint using their full paths, e.g.:
+#   - eda/ibm_eda_zos_aap_config/setup.yml
+################################################################################
+
+exclude_paths:
+  # Exclude these playbooks from ansible-lint because they use the
+  # `group/ansible.controller.controller` module_defaults group, which
+  # requires the `ansible.controller` collection to be installed.
+  #
+  # The `ansible.controller` collection is not available from the default
+  # Ansible Galaxy sources used by linting and is typically installed from
+  # Red Hat Automation Hub. When the collection is not present, ansible-lint
+  # fails during syntax validation with:
+  #
+  #   ERROR! Error loading module_defaults:
+  #   could not resolve the module_defaults group ansible.controller.controller
+  #
+  # To lint these playbooks successfully, uncomment the `ansible.controller`
+  # entry in requirements.yml and install the required collections before
+  # running ansible-lint.
+  - tasks/controller.yml
+  - teardown.yml
+  - setup.yml

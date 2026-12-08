@@ -1,0 +1,278 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+# =============================================================================
+# Single variables file for the EDA-on-AAP 2.6 setup playbooks.
+#
+# USAGE
+#   1. Copy this template to vars/main.yml (vars/main.yml is your local,
+#      uncommitted copy)
+#         cp vars/main.example.yml vars/main.yml
+#   2. Replace every REQUIRED value, confirm every REVIEW value, and adjust
+#      OPTIONAL values as needed.
+#   3. SECRET values are never stored here — they live in vars/secrets.yml
+#      (see vars/secrets.example.yml).
+#
+# Conventions
+#   REQUIRED  - no sensible default. Set to CHANGE_ME and must be replaced;
+#               preflight fails while the placeholder is left. The comment
+#               shows the expected format.
+#   REVIEW    - an example value that depends on your environment. It is not
+#               a placeholder, so confirm it or change it.
+#   OPTIONAL  - has a sensible default; override as needed. Values with no
+#               label are also optional.
+#   SECRET    - never put the value here. It is referenced from
+#               vars/secrets.yml (copy of vars/secrets.example.yml, encrypted
+#               with ansible-vault) through a `vault_*` variable. Preflight
+#               fails if a SECRET marked "required" is empty.
+#
+# Every "name" below is the object name used in AAP; tasks loop over the lists
+# and look objects up by name, so names must be unique per type.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# AAP connection (platform gateway)
+# -----------------------------------------------------------------------------
+aap_host: CHANGE_ME                               # REQUIRED. Gateway URL, e.g. https://aap.example.com (no trailing slash).
+aap_token: "{{ vault_aap_token }}"                # SECRET (required). Token with write permissions.
+aap_validate_certs: false                         # OPTIONAL. Set false only for lab/self-signed.
+aap_request_timeout: 60                           # OPTIONAL. Seconds for API calls.
+
+# -----------------------------------------------------------------------------
+# Organization (must already exist)
+# -----------------------------------------------------------------------------
+aap_organization: Default                         # REVIEW. Name of an existing AAP organization.
+
+# -----------------------------------------------------------------------------
+# Controller: inventory and hosts
+# -----------------------------------------------------------------------------
+aap_inventory:
+  name: zos-inventory
+  description: z/OS hosts managed by EDA-triggered automation
+  # Inventory-level variables, applied to every host.
+  variables: {}
+
+# z/OS software installation paths
+zos_pyz: /allpython/3.12/usr/lpp/IBM/cyp/v3r12/pyz   # REVIEW. Path to Python for z/OS on your host.
+zos_zoau: /zoau/v1.4.1.0                             # REVIEW. Path to Z Open Automation Utilities on your host.
+
+# Hosts to create in the inventory. `variables` become host variables.
+zos_hosts:
+  - name: CHANGE_ME                               # REQUIRED. Hostname or IP reachable via SSH, e.g. zos1.example.com.
+    description: z/OS target
+    variables:
+      ansible_user: "{{ zos_ssh_user }}"
+      ansible_python_interpreter: "{{ zos_pyz }}/bin/python3.12"
+      ansible_scp_extra_args: '-O'
+      PYZ: "{{ zos_pyz }}"
+      ZOAU: "{{ zos_zoau }}"
+      system_environment:
+        _BPXK_AUTOCVT: 'ON'
+        ZOAU_HOME: '{{ zos_zoau }}'
+        PYTHONPATH: '{{ zos_zoau }}/lib'
+        LIBPATH: '{{ zos_zoau }}/lib:{{ zos_pyz }}/lib:/lib:/usr/lib:.'
+        PATH: >-
+          {{ zos_zoau }}/bin:{{ zos_pyz
+          }}/bin:/bin:/var/bin:/usr/lpp/java/java180/J8.0_64/bin:/usr/sbin
+        _CEE_RUNOPTS: FILETAG(AUTOCVT,AUTOTAG) POSIX(ON)
+        _TAG_REDIR_ERR: txt
+        _TAG_REDIR_IN: txt
+        _TAG_REDIR_OUT: txt
+        LANG: C
+
+zos_ssh_user: CHANGE_ME                           # REQUIRED. SSH user on z/OS; needs the privileges for the automation.
+
+# -----------------------------------------------------------------------------
+# Controller: credentials
+# -----------------------------------------------------------------------------
+# Machine credential used to SSH to the z/OS host(s). Provide a key OR a password.
+machine_credential:
+  name: zos-ssh
+  username: "{{ zos_ssh_user }}"
+  ssh_key_data: "{{ vault_machine_ssh_key | default('') }}"          # SECRET
+  password: "{{ vault_machine_password | default('') }}"             # SECRET
+  ssh_key_unlock: "{{ vault_machine_ssh_key_unlock | default('') }}" # SECRET
+
+# -----------------------------------------------------------------------------
+# Git project (used by BOTH Controller and EDA)
+# -----------------------------------------------------------------------------
+# The repo holds the EDA collection (playbooks + rulebooks). Controller installs
+# collections from the repo's collections/requirements.yml on project sync.
+project:
+  name: eda-collection
+  description: Existing EDA collection
+  scm_url: https://github.com/ansible-collections/ibm_eda_zos.git
+  scm_branch: dev
+  scm_update_on_launch: false                     # OPTIONAL. Controller only; the EDA project has its own setting (eda_project).
+  sync_timeout: 300
+
+# -----------------------------------------------------------------------------
+# Alert email (used by the "Send Alert Email" job template)
+# -----------------------------------------------------------------------------
+alert_email:
+  recipients:
+    - CHANGE_ME                                   # REQUIRED. Recipient email address(es), e.g. alerts@example.com.
+  sender: CHANGE_ME                               # REQUIRED. Sender email address, e.g. eda-alerts@example.com.
+  smtp_server: CHANGE_ME                          # REQUIRED. SMTP server hostname, e.g. smtp.example.com.
+  smtp_port: 25                                   # OPTIONAL.
+
+# -----------------------------------------------------------------------------
+# Controller: job templates (default EE, collection comes from the project)
+# -----------------------------------------------------------------------------
+default_execution_environment: Default execution environment
+
+job_templates:
+  - name: UAUDIT User
+    description: Example playbook run by the rulebook
+    playbook: playbooks/security/uaudit_user.yml
+    inventory: "{{ aap_inventory.name }}"
+    credentials:
+      - "{{ machine_credential.name }}"
+    execution_environment: "{{ default_execution_environment }}"
+    extra_vars:
+      target_hosts: "{{ zos_hosts[0].name }}"
+    ask_variables_on_launch: true                 # Allows the rulebook to pass extra vars.
+    verbosity: 0
+  - name: Send Alert Email
+    description: Send alert email notification
+    playbook: playbooks/security/send_alert_email.yml
+    inventory: "{{ aap_inventory.name }}"
+    credentials:
+      - "{{ machine_credential.name }}"
+    execution_environment: "{{ default_execution_environment }}"
+    extra_vars:
+      security_alert_recipients: "{{ alert_email.recipients }}"
+      security_alert_sender: "{{ alert_email.sender }}"
+      smtp_server: "{{ alert_email.smtp_server }}"
+      smtp_server_port: "{{ alert_email.smtp_port }}"
+    ask_variables_on_launch: true
+    verbosity: 0
+
+# -----------------------------------------------------------------------------
+# Controller: workflow templates (chain job templates)
+# -----------------------------------------------------------------------------
+workflow_templates:
+  - name: EDA - Alert 1213 Response Workflow
+    description: Workflow launched by the rulebook
+    ask_variables_on_launch: true
+    # Nodes run in order; each success triggers the next one.
+    nodes:
+      - identifier: UAUDIT User
+        job_template: UAUDIT User
+        success_nodes:
+          - Send Alert Email                       # identifiers of nodes to run on success
+      - identifier: Send Alert Email
+        job_template: Send Alert Email
+        success_nodes: []
+
+# -----------------------------------------------------------------------------
+# RBAC: identity used by EDA to launch the templates
+# -----------------------------------------------------------------------------
+eda_launch_user: CHANGE_ME                        # REQUIRED. Existing AAP user that owns the EDA token/PAT.
+eda_launch_role: execute                          # OPTIONAL.
+
+# -----------------------------------------------------------------------------
+# Container registry (for the decision environment image)
+# -----------------------------------------------------------------------------
+registry:
+  host: quay.io                                   # REVIEW. Registry hostname.
+  namespace: CHANGE_ME                            # REQUIRED. Org/user in the registry, e.g. my-org.
+  username: "{{ vault_registry_username | default('') }}"   # SECRET (required). Push + pull.
+  password: "{{ vault_registry_password | default('') }}"   # SECRET (required).
+  tls_verify: true                                # OPTIONAL. Applies to the registry login and the image push.
+
+# -----------------------------------------------------------------------------
+# Decision environment image (built with ansible-builder, pushed to registry)
+# -----------------------------------------------------------------------------
+de:
+  name: eda-zos-de
+  image_name: CHANGE_ME                           # REQUIRED. Repository name in the registry, e.g. eda-zos-de.
+  image_tag: latest                               # OPTIONAL.
+  # Full reference, consumed by the EDA decision environment object:
+  image_url: "{{ registry.host }}/{{ registry.namespace }}/{{ de.image_name }}:{{ de.image_tag }}"
+  builder_version: 3
+  base_image: registry.redhat.io/ansible-automation-platform-26/de-supported-rhel9:latest
+  package_manager_path: /usr/bin/microdnf
+  build_dir: "{{ playbook_dir }}/build/de"
+  collections:
+    - name: ansible.eda
+    - name: ibm.ibm_eda_zos
+  python_packages:
+    - aiokafka
+    - azure-servicebus
+    - aiobotocore
+    - aiohttp
+    - gssapi
+    - watchdog
+    - systemd-python
+    - dpath
+  system_packages:
+    - python3.12-devel [platform:rpm]
+    - python3-pip [platform:rpm]
+    - python3-setuptools [platform:rpm]
+    - python3-wheel [platform:rpm]
+    - gcc [platform:rpm]
+    - pkgconf-pkg-config [platform:rpm]
+    - systemd-devel [platform:rpm]
+    - krb5-devel [platform:rpm]
+
+# -----------------------------------------------------------------------------
+# Kafka (assumed to be already running)
+# -----------------------------------------------------------------------------
+kafka:
+  host: CHANGE_ME                                 # REQUIRED. Kafka broker hostname or IP, e.g. kafka.example.com.
+  port: 9092                                      # REVIEW. Kafka broker port.
+  bootstrap_servers: "{{ kafka.host }}:{{ kafka.port }}"  # Derived from host and port; preflight only checks it is set, it does not connect to Kafka.
+  topic: CHANGE_ME                                # REQUIRED. Topic the rulebook consumes, e.g. authority-alerts.
+  # Plaintext, no authentication. No Kafka credential is created in EDA.
+
+# -----------------------------------------------------------------------------
+# EDA credentials
+# -----------------------------------------------------------------------------
+eda_credentials:
+  # Credential that lets the rulebook call Controller (type: Red Hat Ansible
+  # Automation Platform). Uses the PAT created beforehand.
+  aap:
+    name: eda-aap
+    description: Lets rulebooks launch Controller templates
+    host: "{{ _aap_base_url }}/api/controller/"       # _aap_base_url is aap_host without a trailing slash (set by preflight).
+    token: "{{ vault_eda_aap_pat }}"              # SECRET (required).
+    verify_ssl: "{{ aap_validate_certs }}"
+  # Pull credential for the DE image.
+  registry:
+    name: eda-registry
+    description: Pull credential for the decision environment image
+    host: "{{ registry.host }}"
+    username: "{{ registry.username }}"
+    password: "{{ registry.password }}"
+
+# -----------------------------------------------------------------------------
+# EDA project (same Git repo as Controller) and rulebook activation
+# -----------------------------------------------------------------------------
+eda_project:
+  name: "{{ project.name }}"
+  description: "{{ project.description }}"
+  url: "{{ project.scm_url }}"
+  branch: "{{ project.scm_branch }}"
+  update_revision_on_launch: false                # OPTIONAL. Sync the EDA project each time an activation launches.
+
+activations:
+  - name: zos-kafka-activation
+    description: Kafka-sourced rulebook activation
+    rulebook: security/1213_access_update_data_set.yml
+    project: "{{ eda_project.name }}"
+    credentials:
+      - "{{ eda_credentials.aap.name }}"
+    # Extra vars passed to the rulebook (non-secret Kafka settings).
+    extra_vars:
+      cafile: /runner/certs/fullchain.pem
+      kafka_host: "{{ kafka.host }}"
+      kafka_port: "{{ kafka.port }}"
+      kafka_topic: "{{ kafka.topic }}"
+      security_protocol: PLAINTEXT
+    restart_policy: on-failure
+    restart_on_project_update: false                # OPTIONAL. Restart the activation after the EDA project syncs new content.
+    log_level: info
+    enabled: true                                   # OPTIONAL. false creates the activation disabled and skips the wait for "running".
+    wait_timeout: 300

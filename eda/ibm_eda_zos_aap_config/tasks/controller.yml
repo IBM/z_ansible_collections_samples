@@ -1,0 +1,154 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+# =============================================================================
+# Controller configuration (ansible.controller, plain tasks).
+#
+# Requires facts from tasks/preflight.yml: _aap_base_url.
+# All objects are created by name inside `aap_organization` with
+# `state: present`, so re-running updates them without creating duplicates.
+#
+# Connection settings are applied once through module_defaults for the
+# ansible.controller action group.
+# =============================================================================
+- name: Configure Automation Controller objects
+  module_defaults:
+    group/ansible.controller.controller:
+      controller_host: "{{ _aap_base_url }}"
+      controller_oauthtoken: "{{ aap_token }}"
+      validate_certs: "{{ aap_validate_certs | default(true) | bool }}"
+      request_timeout: "{{ aap_request_timeout | default(60) | int }}"
+  block:
+    # -------------------------------------------------------------------------
+    # 1. Inventory, hosts and host variables
+    # -------------------------------------------------------------------------
+    - name: Create inventory
+      ansible.controller.inventory:
+        name: "{{ aap_inventory.name }}"
+        description: "{{ aap_inventory.description | default(omit) }}"
+        organization: "{{ aap_organization }}"
+        variables: "{{ aap_inventory.variables | default({}) }}"
+        state: present
+
+    - name: Create z/OS hosts with host variables (Python interpreter, ZOAU, environment vars)
+      ansible.controller.host:
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        inventory: "{{ aap_inventory.name }}"
+        variables: "{{ item.variables | default({}) }}"
+        enabled: true
+        state: present
+      loop: "{{ zos_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # -------------------------------------------------------------------------
+    # 2. Machine credential (SSH key or password)
+    #    Empty inputs are dropped so unused fields are not sent to Controller.
+    # -------------------------------------------------------------------------
+    - name: Create Machine credential for the z/OS hosts
+      ansible.controller.credential:
+        name: "{{ machine_credential.name }}"
+        description: "{{ machine_credential.description | default('SSH credential for z/OS hosts') }}"
+        organization: "{{ aap_organization }}"
+        credential_type: Machine
+        inputs: >-
+          {{
+            {
+              'username': machine_credential.username,
+              'ssh_key_data': machine_credential.ssh_key_data | default(''),
+              'ssh_key_unlock': machine_credential.ssh_key_unlock | default(''),
+              'password': machine_credential.password | default('')
+            }
+            | dict2items
+            | rejectattr('value', 'equalto', '')
+            | items2dict
+          }}
+        update_secrets: "{{ controller_update_secrets | default(false) | bool }}"
+        state: present
+      no_log: true
+
+    # -------------------------------------------------------------------------
+    # 3. Project from the Git repo; wait for the sync to finish.
+    #    The repo's collections/requirements.yml supplies the EDA collection,
+    #    and the default EE is used (no default_environment set on the project).
+    # -------------------------------------------------------------------------
+    - name: Create project from the Git repository and wait for the sync
+      ansible.controller.project:
+        name: "{{ project.name }}"
+        description: "{{ project.description | default(omit) }}"
+        organization: "{{ aap_organization }}"
+        scm_type: git
+        scm_url: "{{ project.scm_url }}"
+        scm_branch: "{{ project.scm_branch | default('') }}"
+        scm_update_on_launch: "{{ project.scm_update_on_launch | default(false) | bool }}"
+        wait: true
+        timeout: "{{ project.sync_timeout | default(300) | int }}"
+        state: present
+
+    # -------------------------------------------------------------------------
+    # 4a. Job templates (looped from job_templates)
+    # -------------------------------------------------------------------------
+    - name: Create job templates
+      ansible.controller.job_template:
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        organization: "{{ aap_organization }}"
+        job_type: run
+        project: "{{ project.name }}"
+        playbook: "{{ item.playbook }}"
+        inventory: "{{ item.inventory | default(aap_inventory.name) }}"
+        credentials: "{{ item.credentials | default([machine_credential.name]) }}"
+        execution_environment: "{{ item.execution_environment | default(default_execution_environment) | default(omit, true) }}"
+        extra_vars: "{{ item.extra_vars | default({}) }}"
+        ask_variables_on_launch: "{{ item.ask_variables_on_launch | default(true) | bool }}"
+        verbosity: "{{ item.verbosity | default(0) | int }}"
+        state: present
+      loop: "{{ job_templates }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # -------------------------------------------------------------------------
+    # 4b. Workflow templates. Nodes are created first, then linked, because
+    #     success_nodes can only reference identifiers that already exist.
+    # -------------------------------------------------------------------------
+    - name: Create workflow templates
+      ansible.controller.workflow_job_template:
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        organization: "{{ aap_organization }}"
+        ask_variables_on_launch: "{{ item.ask_variables_on_launch | default(true) | bool }}"
+        state: present
+      loop: "{{ workflow_templates }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Create workflow nodes (identifier -> job template)
+      ansible.controller.workflow_job_template_node:
+        identifier: "{{ item.1.identifier }}"
+        workflow_job_template: "{{ item.0.name }}"
+        organization: "{{ aap_organization }}"
+        unified_job_template: "{{ item.1.job_template }}"
+        lookup_organization: "{{ aap_organization }}"
+        state: present
+      loop: "{{ workflow_templates | subelements('nodes', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.name }}/{{ item.1.identifier }}"
+
+    - name: Link workflow nodes
+      ansible.controller.workflow_job_template_node:
+        identifier: "{{ item.1.identifier }}"
+        workflow_job_template: "{{ item.0.name }}"
+        organization: "{{ aap_organization }}"
+        success_nodes: "{{ item.1.success_nodes | default(omit) }}"
+        always_nodes: "{{ item.1.always_nodes | default(omit) }}"
+        failure_nodes: "{{ item.1.failure_nodes | default(omit) }}"
+        state: present
+      loop: "{{ workflow_templates | subelements('nodes', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.name }}/{{ item.1.identifier }}"
+      when: >
+        (item.1.success_nodes | default([]) | length > 0) or
+        (item.1.always_nodes | default([]) | length > 0) or
+        (item.1.failure_nodes | default([]) | length > 0)

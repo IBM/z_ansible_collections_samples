@@ -1,0 +1,162 @@
+################################################################################
+# Copyright (c) IBM Corporation 2026
+################################################################################
+---
+# =============================================================================
+# Optional: remove the AAP objects created by setup.yml.
+#
+# Run:
+#   ansible-playbook teardown.yml -e confirm_teardown=true --ask-vault-pass
+#
+# Nothing is deleted unless confirm_teardown=true is passed.
+#
+# Objects are removed in reverse order of creation, EDA first (so the rulebook
+# stops sending events to Controller), then Controller. Every task uses
+# `state: absent`, so objects that are already gone are skipped.
+#
+# NOT removed (not created by this project, or outside AAP):
+#   - the organization, the eda_launch_user user and its PAT
+#   - the container image in the registry and local build files (build/)
+#   - the Kafka topic and its data
+#
+# Notes
+#   - The activation is removed before its decision environment and project,
+#     because they are still referenced while it exists.
+#   - The execute role granted to eda_launch_user belongs to the templates and
+#     is expected to be removed with them; check in AAP if it matters to you.
+# =============================================================================
+- name: Remove the EDA and Controller objects created by setup.yml
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+    - vars/secrets.yml
+  vars:
+    _aap_base_url: "{{ aap_host | regex_replace('/+$', '') }}"
+  module_defaults:
+    group/ansible.eda.eda:
+      controller_host: "{{ _aap_base_url }}"
+      controller_token: "{{ aap_token }}"
+      validate_certs: "{{ aap_validate_certs | default(true) | bool }}"
+      request_timeout: "{{ aap_request_timeout | default(60) | float }}"
+    group/ansible.controller.controller:
+      controller_host: "{{ _aap_base_url }}"
+      controller_oauthtoken: "{{ aap_token }}"
+      validate_certs: "{{ aap_validate_certs | default(true) | bool }}"
+      request_timeout: "{{ aap_request_timeout | default(60) | int }}"
+  tasks:
+    - name: Require explicit confirmation
+      ansible.builtin.assert:
+        that: confirm_teardown | default(false) | bool
+        fail_msg: >-
+          This deletes the EDA and Controller objects listed in vars/main.yml from
+          {{ aap_host }}. Re-run with -e confirm_teardown=true to continue.
+        quiet: true
+
+    # -------------------------------------------------------------------------
+    # EDA (reverse of tasks/eda.yml)
+    # -------------------------------------------------------------------------
+    - name: Remove EDA rulebook activations
+      ansible.eda.rulebook_activation:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ item.name }}"
+        organization_name: "{{ aap_organization }}"
+        state: absent
+      loop: "{{ activations }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # EDA deletes the activation in the background, so the decision environment,
+    # project and credentials can still be referenced for a short time. Retry
+    # until the reference is gone.
+    - name: Remove EDA decision environment
+      ansible.eda.decision_environment:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ de.name }}"
+        organization_name: "{{ aap_organization }}"
+        state: absent
+      register: _remove_eda_de
+      until: _remove_eda_de is not failed
+      retries: 12
+      delay: 10
+
+    - name: Remove EDA project
+      ansible.eda.project:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ eda_project.name }}"
+        organization_name: "{{ aap_organization }}"
+        state: absent
+      register: _remove_eda_project
+      until: _remove_eda_project is not failed
+      retries: 12
+      delay: 10
+
+    - name: Remove EDA credentials
+      ansible.eda.credential:
+        controller_host: "{{ _aap_base_url }}"
+        name: "{{ item }}"
+        organization_name: "{{ aap_organization }}"
+        state: absent
+      loop:
+        - "{{ eda_credentials.aap.name }}"
+        - "{{ eda_credentials.registry.name }}"
+      register: _remove_eda_credential
+      until: _remove_eda_credential is not failed
+      retries: 12
+      delay: 10
+
+    # -------------------------------------------------------------------------
+    # Controller (reverse of tasks/controller.yml)
+    # -------------------------------------------------------------------------
+    - name: Remove workflow templates
+      ansible.controller.workflow_job_template:
+        name: "{{ item.name }}"
+        organization: "{{ aap_organization }}"
+        state: absent
+      loop: "{{ workflow_templates }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Remove job templates
+      ansible.controller.job_template:
+        name: "{{ item.name }}"
+        organization: "{{ aap_organization }}"
+        state: absent
+      loop: "{{ job_templates }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Remove Controller project
+      ansible.controller.project:
+        name: "{{ project.name }}"
+        organization: "{{ aap_organization }}"
+        state: absent
+
+    - name: Remove Machine credential
+      ansible.controller.credential:
+        name: "{{ machine_credential.name }}"
+        organization: "{{ aap_organization }}"
+        credential_type: Machine
+        state: absent
+
+    - name: Remove z/OS hosts
+      ansible.controller.host:
+        name: "{{ item.name }}"
+        inventory: "{{ aap_inventory.name }}"
+        state: absent
+      loop: "{{ zos_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Remove inventory
+      ansible.controller.inventory:
+        name: "{{ aap_inventory.name }}"
+        organization: "{{ aap_organization }}"
+        state: absent
+
+    - name: Teardown summary
+      ansible.builtin.debug:
+        msg: >-
+          Removed the EDA and Controller objects defined in vars/main.yml from {{ aap_host }}.
+          The registry image {{ de.image_url }} and the Kafka topic {{ kafka.topic }} were left untouched.
