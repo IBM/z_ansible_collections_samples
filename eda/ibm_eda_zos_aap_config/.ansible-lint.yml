@@ -32,3 +32,4 @@ exclude_paths:
   # running ansible-lint.
   - tasks/controller.yml
   - teardown.yml
+  - setup.yml
