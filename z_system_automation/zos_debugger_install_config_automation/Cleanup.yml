@@ -51,7 +51,7 @@
       ansible.builtin.shell: su -s root -c 'rm -rf {{ eqa_path_prefix }}usr/lpp/IBM/debug' ;
              su -s root -c 'rm -rf {{ CFGDIR }}' ;
              su -s root -c 'rm -rf {{ WRKDIR }}'
-             changed_when: true
+      changed_when: true
 
     # remove STC userids and group
 
