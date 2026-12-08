@@ -181,7 +181,7 @@
           EDA configuration complete.
             Activations :
           {% for r in _eda_activation_results.results %}
-          {% set s = (_eda_activation_status.results | selectattr('item.id', 'equalto', r.id) | first).json.status | 
+          {% set s = (_eda_activation_status.results | selectattr('item.id', 'equalto', r.id) | first).json.status |
           default('disabled') if (r.activation.enabled | default(true) | bool) else 'disabled' %}
               - {{ r.activation.name }} (ID: {{ r.id }}, status: {{ s }})
           {% endfor %}
