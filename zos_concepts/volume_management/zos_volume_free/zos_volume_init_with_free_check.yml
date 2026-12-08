@@ -1,0 +1,203 @@
+###############################################################################
+# © Copyright IBM Corporation 2026
+###############################################################################
+
+###############################################################################
+# This sample playbook demonstrates how to safely initialize a z/OS DASD
+# volume using zos_volume_free to check the volume before initialization,
+# before cleanup and after cleanup. It queries the volume, varies the device
+# offline, initializes it with safe guards enabled, brings it back online,
+# creates a ZFS data set, mounts it, copies and submits a JCL file, cleans up,
+# and finally queries the volume again.
+#
+# WARNING: Initializing a volume destroys any data on the device. Only use a
+# spare device that is already defined to the system (HCD / z/VM) and that you
+# intend to overwrite.
+#
+# Usage:
+#  ansible-playbook -i <inventory> <playbook>
+#
+# Example:
+#  ansible-playbook -i inventories zos_volume_init_with_free_check.yml \
+#    -e vol_unit=<device_number> -e new_volser=<volser>
+#
+#  Variables for this playbook can be configured to override the defaults by
+#  reviewing the `vars` section of this playbook, or by passing them as extra
+#  vars (-e) as shown above.
+#
+# Requirements:
+#   IBM z/OS core collection 2.2.0 or later.
+#
+# Configure:
+#   vol_unit    - unit address (device number) of the target DASD device.
+#   new_volser  - volume serial name to assign during initialization.
+#   mount_point - USS path at which the ZFS will be mounted.
+###############################################################################
+
+- name: Initialize a DASD volume with pre-check using zos_volume_free.
+  hosts: zos_host
+  collections:
+    - ibm.ibm_zos_core
+  gather_facts: false
+  environment: "{{ environment_vars }}"
+
+  vars:
+    vol_unit: "vol_unit_in_hex"                    # hex device address, e.g. 0A80
+    new_volser: "volume_serial"                    # 1-6 char VOLSER, e.g. MYVOL1
+    mount_point: "/tmp/sample"                     # USS mount point for the ZFS
+
+  tasks:
+
+    ############################################################################
+    # Pre-check: query volume space before touching the device
+    ############################################################################
+
+    - name: Query volume space before initialization.
+      ibm.ibm_zos_core.zos_volume_free:
+        device_numbers:
+          - "{{ vol_unit }}"
+      register: vol_pre_check
+      ignore_errors: true
+
+    - name: Display pre-check volume space result.
+      debug:
+        var: vol_pre_check
+
+    ############################################################################
+    # Volume initialization: offline → init → online
+    ############################################################################
+
+    - name: Vary target volume offline before initialization.
+      ibm.ibm_zos_core.zos_operator:
+        cmd: "vary {{ vol_unit }},offline"
+
+    - name: Initialize target volume with safe guards enabled.
+      ibm.ibm_zos_core.zos_volume_init:
+        address: "{{ vol_unit }}"
+        volid: "{{ new_volser }}"
+        verify_offline: true
+        verify_volume_empty: true
+        index: true
+        sms_managed: false
+      register: vol_init_output
+
+    - name: Display volume initialization result.
+      debug:
+        var: vol_init_output
+
+    - name: Bring volume back online after initialization.
+      ibm.ibm_zos_core.zos_operator:
+        cmd: "vary {{ vol_unit }},online"
+
+    ############################################################################
+    # ZFS setup: create dataset, create mount point, mount
+    ############################################################################
+
+    - name: Create temp data set name.
+      command: "mvstmp {{ ansible_user | upper }}"
+      register: tmp_ds
+
+    - name: Set fact zfs_dsname for use by this sample.
+      set_fact:
+        zfs_dsname: "{{ tmp_ds.stdout }}"
+
+    - name: Display ZFS dataset name.
+      debug:
+        var: zfs_dsname
+
+    - name: Create ZFS data set on the newly initialized volume.
+      ibm.ibm_zos_core.zos_data_set:
+        name: "{{ zfs_dsname }}"
+        type: zfs
+        space_primary: 50
+        space_type: m
+        replace: true
+        volumes: "{{ new_volser }}"
+
+    - name: Ensure mount point directory exists on USS.
+      file:
+        path: "{{ mount_point }}"
+        state: directory
+        mode: "0755"
+
+    - name: Mount ZFS data set at {{ mount_point }}.
+      ibm.ibm_zos_core.zos_mount:
+        src: "{{ zfs_dsname }}"
+        path: "{{ mount_point }}"
+        fs_type: zfs
+        state: mounted
+
+    ############################################################################
+    # JCL run: copy and submit
+    ############################################################################
+
+    - block:
+
+        - name: Copy JCL to mounted ZFS path {{ mount_point }}/HELLO.jcl.
+          ibm.ibm_zos_core.zos_copy:
+            src: "{{ playbook_dir }}/files/HELLO.jcl"
+            dest: "{{ mount_point }}/HELLO.jcl"
+
+        - name: Submit JCL from {{ mount_point }}/HELLO.jcl.
+          ibm.ibm_zos_core.zos_job_submit:
+            src: "{{ mount_point }}/HELLO.jcl"
+            remote_src: true
+          register: job_result
+
+        - name: Set fact job_id for submitted job.
+          set_fact:
+            job_id: "{{ job_result.jobs[0].job_id }}"
+
+        - name: Get job output for {{ job_id }}.
+          ibm.ibm_zos_core.zos_job_output:
+            job_id: "{{ job_id }}"
+          register: job_output
+
+        - name: Display job output for {{ job_id }}.
+          debug:
+            var: job_output
+
+        - name: Query volume space and status before cleanup.
+          ibm.ibm_zos_core.zos_volume_free:
+            volumes:
+              - "{{ new_volser }}"
+          register: vol_pre_cleanup_check
+
+        - name: Display pre-cleanup volume space result.
+          debug:
+            var: vol_pre_cleanup_check
+
+        # Un-comment the following to pause before cleanup for manual inspection.
+        # - pause:
+
+      always:
+
+        ########################################################################
+        # Cleanup: unmount ZFS and delete data set
+        ########################################################################
+
+        - name: Unmount ZFS data set from {{ mount_point }}.
+          ibm.ibm_zos_core.zos_mount:
+            src: "{{ zfs_dsname }}"
+            path: "{{ mount_point }}"
+            fs_type: zfs
+            state: absent
+
+        - name: Delete ZFS data set {{ zfs_dsname }}.
+          ibm.ibm_zos_core.zos_data_set:
+            name: "{{ zfs_dsname }}"
+            state: absent
+
+    ############################################################################
+    # Post-check: query the volume again after cleanup
+    ############################################################################
+
+    - name: Query volume space and status after cleanup.
+      ibm.ibm_zos_core.zos_volume_free:
+        volumes:
+          - "{{ new_volser }}"
+      register: vol_post_check
+
+    - name: Display post-check volume space result.
+      debug:
+        var: vol_post_check
