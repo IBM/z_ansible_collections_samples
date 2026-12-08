@@ -93,7 +93,7 @@
         state: present
 
     # -------------------------------------------------------------------------
-    # 5. Rulebook activation.
+    # 5. Rulebook activations (one per entry in `activations`).
     #
     #    eda_credentials: EDA credential names from activation.credentials
     #      (the AAP credential). The registry credential belongs to the
@@ -102,14 +102,10 @@
     #    extra_vars: activation.extra_vars, passed as a YAML string (the module
     #      accepts str, not dict).
     #
-    #    The module has no wait for the "running" status, so a polling loop
-    #    (step 6) runs after creation, unless activation.enabled is false.
+    #    state: activation.enabled false creates the activation disabled, so it
+    #      is created but does not start. The wait (step 6) is skipped for it.
     # -------------------------------------------------------------------------
-    - name: Record whether the activation is enabled
-      ansible.builtin.set_fact:
-        eda_activation_enabled: "{{ activation.enabled | default(true) | bool }}"
-
-    - name: Create rulebook activation
+    - name: Create rulebook activations
       ansible.eda.rulebook_activation:
         controller_host: "{{ _aap_base_url }}"
         name: "{{ activation.name }}"
@@ -123,24 +119,24 @@
         restart_policy: "{{ activation.restart_policy | default('on-failure') }}"
         log_level: "{{ activation.log_level | default('info') }}"
         restart_on_project_update: "{{ activation.restart_on_project_update | default(false) | bool }}"
-        state: "{{ 'enabled' if eda_activation_enabled else 'disabled' }}"
-      register: _eda_activation_result
-
-    - name: Record EDA activation ID fact
-      ansible.builtin.set_fact:
-        eda_activation_id: "{{ _eda_activation_result.id }}"
+        state: "{{ 'enabled' if (activation.enabled | default(true) | bool) else 'disabled' }}"
+      loop: "{{ activations }}"
+      loop_control:
+        loop_var: activation
+        label: "{{ activation.name }}"
+      register: _eda_activation_results
 
     # -------------------------------------------------------------------------
-    # 6. Wait for the activation to reach "running" status (skipped when
-    #    activation.enabled is false, because a disabled activation never runs).
-    #    ansible.eda.rulebook_activation has no built-in wait parameter, so
-    #    we poll the EDA API via uri. The EDA API prefix is /api/eda/v1
+    # 6. Wait for each enabled activation to reach "running" status (skipped
+    #    when activation.enabled is false, because a disabled activation never
+    #    runs). ansible.eda.rulebook_activation has no built-in wait parameter,
+    #    so we poll the EDA API via uri. The EDA API prefix is /api/eda/v1
     #    (verified from the collection's module_utils/client.py).
     #    Polling interval: 10 s; total wait: activation.wait_timeout seconds.
     # -------------------------------------------------------------------------
-    - name: Wait for rulebook activation to reach running status
+    - name: Wait for rulebook activations to reach running status
       ansible.builtin.uri:
-        url: "{{ _aap_base_url }}/api/eda/v1/activations/{{ eda_activation_id }}/"
+        url: "{{ _aap_base_url }}/api/eda/v1/activations/{{ item.id }}/"
         method: GET
         headers:
           Authorization: "Bearer {{ aap_token }}"
@@ -152,23 +148,29 @@
       until: >-
         _eda_activation_status.json is defined and
         _eda_activation_status.json.status in ['running', 'failed', 'error', 'completed']
-      retries: "{{ ((activation.wait_timeout | default(300) | int) / 10) | int }}"
+      retries: "{{ ((item.activation.wait_timeout | default(300) | int) / 10) | int }}"
       delay: 10
-      when: eda_activation_enabled
+      loop: "{{ _eda_activation_results.results }}"
+      loop_control:
+        label: "{{ item.activation.name }}"
+      when: item.activation.enabled | default(true) | bool
 
-    - name: Assert activation reached running status
-      when: eda_activation_enabled
+    - name: Assert activations reached running status
       ansible.builtin.assert:
         that:
-          - _eda_activation_status.json.status == 'running'
+          - item.json.status == 'running'
         fail_msg: >-
-          Rulebook activation '{{ activation.name }}' (ID {{ eda_activation_id }}) did not reach
-          'running' status within {{ activation.wait_timeout | default(300) }} seconds.
-          Final status: {{ _eda_activation_status.json.status | default('unknown') }}.
-          Status message: {{ _eda_activation_status.json.status_message | default('none') }}.
-          Check the activation logs in EDA at: {{ _aap_base_url }}/api/eda/v1/activations/{{ eda_activation_id }}/
+          Rulebook activation '{{ item.item.activation.name }}' (ID {{ item.item.id }}) did not reach
+          'running' status within {{ item.item.activation.wait_timeout | default(300) }} seconds.
+          Final status: {{ item.json.status | default('unknown') }}.
+          Status message: {{ item.json.status_message | default('none') }}.
+          Check the activation logs in EDA at: {{ _aap_base_url }}/api/eda/v1/activations/{{ item.item.id }}/
         success_msg: >-
-          Rulebook activation '{{ activation.name }}' is running (ID {{ eda_activation_id }}).
+          Rulebook activation '{{ item.item.activation.name }}' is running (ID {{ item.item.id }}).
+      loop: "{{ _eda_activation_status.results }}"
+      loop_control:
+        label: "{{ item.item.activation.name }}"
+      when: item.skipped is not defined
 
     # -------------------------------------------------------------------------
     # 7. Summary
@@ -177,8 +179,13 @@
       ansible.builtin.debug:
         msg: |
           EDA configuration complete.
-            Activation  : {{ activation.name }} (ID: {{ eda_activation_id }}, status: {{ _eda_activation_status.json.status | default('disabled') }})
+            Activations :
+          {% for r in _eda_activation_results.results %}
+          {% set s = (_eda_activation_status.results | selectattr('item.id', 'equalto', r.id) | first).json.status | 
+          default('disabled') if (r.activation.enabled | default(true) | bool) else 'disabled' %}
+              - {{ r.activation.name }} (ID: {{ r.id }}, status: {{ s }})
+          {% endfor %}
             Project     : {{ eda_project.name }}
             DE          : {{ de.name }} ({{ de.image_url }})
             AAP cred    : {{ eda_credentials.aap.name }}
-            EDA API     : {{ _aap_base_url }}/api/eda/v1/activations/{{ eda_activation_id }}/
+            EDA API     : {{ _aap_base_url }}/api/eda/v1/activations/

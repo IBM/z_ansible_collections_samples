@@ -43,8 +43,6 @@
       kafka.topic: "{{ kafka.topic | default('') }}"
       eda_credentials.aap.name: "{{ eda_credentials.aap.name | default('') }}"
       eda_credentials.aap.token: "{{ eda_credentials.aap.token | default('') }}"
-      activation.name: "{{ activation.name | default('') }}"
-      activation.rulebook: "{{ activation.rulebook | default('') }}"
     _missing: >-
       {{ _required | dict2items
          | selectattr('value', 'match', '^\s*(CHANGE_ME)?\s*$')
@@ -56,6 +54,15 @@
       Set them in vars/main.yml, or in vars/secrets.yml for the vault_* secrets
       (aap_token, registry.username, registry.password, eda_credentials.aap.token).
       'aap_host' must be your gateway URL, e.g. https://aap.example.com (no trailing slash).
+
+- name: Assert every rulebook activation has a unique name and a rulebook
+  ansible.builtin.assert:
+    that:
+      - activations | default([]) | length > 0
+      - activations | map(attribute='name', default='') | map('trim') | select('equalto', '') | list | length == 0
+      - activations | map(attribute='rulebook', default='') | map('trim') | select('equalto', '') | list | length == 0
+      - activations | map(attribute='name', default='') | unique | list | length == activations | length
+    fail_msg: "'activations' must be a non-empty list; every entry needs a unique 'name' and a 'rulebook'."
 
 - name: Assert at least one named z/OS host is defined
   ansible.builtin.assert:
@@ -95,7 +102,7 @@
     - kafka
     - eda_credentials
     - eda_project
-    - activation
+    - activations
 
 # -----------------------------------------------------------------------------
 # 2. Verify control node tools

@@ -257,22 +257,22 @@ eda_project:
   branch: "{{ project.scm_branch }}"
   update_revision_on_launch: false                # OPTIONAL. Sync the EDA project each time an activation launches.
 
-activation:
-  name: zos-kafka-activation
-  description: Kafka-sourced rulebook activation
-  rulebook: security/1213_access_update_data_set.yml
-  project: "{{ eda_project.name }}"
-  credentials:
-    - "{{ eda_credentials.aap.name }}"
-  # Extra vars passed to the rulebook (non-secret Kafka settings).
-  extra_vars:
-    cafile: /runner/certs/fullchain.pem
-    kafka_host: "{{ kafka.host }}"
-    kafka_port: "{{ kafka.port }}"
-    kafka_topic: "{{ kafka.topic }}"
-    security_protocol: PLAINTEXT
-  restart_policy: on-failure
-  restart_on_project_update: false                # OPTIONAL. Restart the activation after the EDA project syncs new content.
-  log_level: info
-  enabled: true                                   # OPTIONAL. false creates the activation disabled and skips the wait for "running".
-  wait_timeout: 300
+activations:
+  - name: zos-kafka-activation
+    description: Kafka-sourced rulebook activation
+    rulebook: security/1213_access_update_data_set.yml
+    project: "{{ eda_project.name }}"
+    credentials:
+      - "{{ eda_credentials.aap.name }}"
+    # Extra vars passed to the rulebook (non-secret Kafka settings).
+    extra_vars:
+      cafile: /runner/certs/fullchain.pem
+      kafka_host: "{{ kafka.host }}"
+      kafka_port: "{{ kafka.port }}"
+      kafka_topic: "{{ kafka.topic }}"
+      security_protocol: PLAINTEXT
+    restart_policy: on-failure
+    restart_on_project_update: false                # OPTIONAL. Restart the activation after the EDA project syncs new content.
+    log_level: info
+    enabled: true                                   # OPTIONAL. false creates the activation disabled and skips the wait for "running".
+    wait_timeout: 300

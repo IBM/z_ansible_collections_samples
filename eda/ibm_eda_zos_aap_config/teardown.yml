@@ -57,12 +57,15 @@
     # -------------------------------------------------------------------------
     # EDA (reverse of tasks/eda.yml)
     # -------------------------------------------------------------------------
-    - name: Remove EDA rulebook activation
+    - name: Remove EDA rulebook activations
       ansible.eda.rulebook_activation:
         controller_host: "{{ _aap_base_url }}"
-        name: "{{ activation.name }}"
+        name: "{{ item.name }}"
         organization_name: "{{ aap_organization }}"
         state: absent
+      loop: "{{ activations }}"
+      loop_control:
+        label: "{{ item.name }}"
 
     # EDA deletes the activation in the background, so the decision environment,
     # project and credentials can still be referenced for a short time. Retry

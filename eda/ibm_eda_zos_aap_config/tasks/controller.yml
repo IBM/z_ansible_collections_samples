@@ -136,29 +136,19 @@
       loop_control:
         label: "{{ item.0.name }}/{{ item.1.identifier }}"
 
-    - name: Link workflow nodes on success
+    - name: Link workflow nodes
       ansible.controller.workflow_job_template_node:
         identifier: "{{ item.1.identifier }}"
         workflow_job_template: "{{ item.0.name }}"
         organization: "{{ aap_organization }}"
-        success_nodes: "{{ item.1.success_nodes }}"
+        success_nodes: "{{ item.1.success_nodes | default(omit) }}"
+        always_nodes: "{{ item.1.always_nodes | default(omit) }}"
+        failure_nodes: "{{ item.1.failure_nodes | default(omit) }}"
         state: present
       loop: "{{ workflow_templates | subelements('nodes', skip_missing=True) }}"
       loop_control:
-        label: "{{ item.0.name }}/{{ item.1.identifier }} -> {{ item.1.success_nodes }}"
-      when: item.1.success_nodes | default([]) | length > 0
-
-    # -------------------------------------------------------------------------
-    # 5. RBAC: let the EDA launch user execute every template.
-    #    Uses the controller `role` module, which has not been verified against
-    #    AAP 2.6 gateway-managed users.
-    # -------------------------------------------------------------------------
-    - name: Grant EDA launch user the execute role on job and workflow templates
-      ansible.controller.role:
-        users:
-          - "{{ eda_launch_user }}"
-        role: "{{ eda_launch_role | default('execute') }}"
-        job_templates: "{{ job_templates | map(attribute='name') | list }}"
-        workflows: "{{ workflow_templates | map(attribute='name') | list }}"
-        lookup_organization: "{{ aap_organization }}"
-        state: present
+        label: "{{ item.0.name }}/{{ item.1.identifier }}"
+      when: >
+        (item.1.success_nodes | default([]) | length > 0) or
+        (item.1.always_nodes | default([]) | length > 0) or
+        (item.1.failure_nodes | default([]) | length > 0)
