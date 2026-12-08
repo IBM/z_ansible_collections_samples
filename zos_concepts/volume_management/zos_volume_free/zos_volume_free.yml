@@ -1,0 +1,269 @@
+###############################################################################
+# © Copyright IBM Corporation 2026
+###############################################################################
+
+###############################################################################
+# This playbook demonstrates how to use zos_volume_free to query free space
+# and status information for z/OS DASD volumes using Red Hat Ansible Certified
+# Content for IBM Z.
+#
+# The playbook is divided into independent sections. Each section is grouped
+# into a tagged block so you can run only the scenarios relevant to your
+# environment.
+#
+# Usage:
+#  ansible-playbook -i <inventory> <playbook>
+#
+# Example:
+#  ansible-playbook -i inventories zos_volume_free.yml
+#  ansible-playbook -i inventories zos_volume_free.yml --tags query_all
+#  ansible-playbook -i inventories zos_volume_free.yml --tags query_volser
+#  ansible-playbook -i inventories zos_volume_free.yml --tags query_device
+#  ansible-playbook -i inventories zos_volume_free.yml --tags filter_space
+#  ansible-playbook -i inventories zos_volume_free.yml --tags filter_status
+#  ansible-playbook -i inventories zos_volume_free.yml --tags filter_status_any
+#  ansible-playbook -i inventories zos_volume_free.yml --tags automation
+#
+# Requirements:
+#   IBM z/OS core collection 2.2.0 or later.
+#
+# Configure:
+#   target_volser       - VOLSER of a volume to query individually and in the
+#                         combined VOLSER and device query.
+#   target_volsers      - List of VOLSERs to query as a group.
+#   target_device       - Device number (unit address) to query.
+#   low_space_threshold - Percent-free ceiling; volumes at or below this value
+#                         are reported as low-space in the automation block.
+###############################################################################
+
+- name: Sample zos_volume_free playbook.
+  hosts: zos_host
+  collections:
+    - "ibm.ibm_zos_core"
+  gather_facts: false
+  environment: "{{ environment_vars }}"
+
+  vars:
+    target_volser: "000000"
+    target_volsers:
+      - "222222"
+      - "333333"
+    target_device: "0E5B"
+    low_space_threshold: 20
+
+  tasks:
+    ##############################################################################
+    # Block 1 – Query all active DASD volumes.
+
+    - name: Query all active DASD volumes.
+      tags: query_all
+      block:
+        - name: Query all active DASD volumes with zos_volume_free.
+          ibm.ibm_zos_core.zos_volume_free:
+          register: all_volumes
+
+        - name: Inspect the full output from zos_volume_free.
+          ansible.builtin.debug:
+            msg: "{{ all_volumes }}"
+
+        - name: Display the number of active DASD volumes found.
+          ansible.builtin.debug:
+            msg: "Found {{ all_volumes.volumes | length }} DASD volume(s)."
+
+    ##############################################################################
+    # Block 2 – Query volumes by VOLSER.
+
+    - name: Query volumes by VOLSER.
+      tags: query_volser
+      block:
+        - name: "Query single volume {{ target_volser }} with zos_volume_free."
+          ibm.ibm_zos_core.zos_volume_free:
+            volumes:
+              - "{{ target_volser }}"
+          register: single_vol
+
+        - name: Inspect output for single-VOLSER query.
+          ansible.builtin.debug:
+            msg: "{{ single_vol }}"
+
+        - name: "Query multiple volumes {{ target_volsers }} with zos_volume_free."
+          ibm.ibm_zos_core.zos_volume_free:
+            volumes: "{{ target_volsers }}"
+          register: multi_vol
+
+        - name: Inspect output for multi-VOLSER query.
+          ansible.builtin.debug:
+            msg: "{{ multi_vol }}"
+
+    ##############################################################################
+    # Block 3 – Query volumes by device number.
+
+    - name: Query volumes by device number.
+      tags: query_device
+      block:
+        - name: "Query device {{ target_device }} with zos_volume_free."
+          ibm.ibm_zos_core.zos_volume_free:
+            device_numbers:
+              - "{{ target_device }}"
+          register: device_vol
+
+        - name: Inspect output for device query.
+          ansible.builtin.debug:
+            msg: "{{ device_vol }}"
+
+        - name: Query by both VOLSER and device number (union) with zos_volume_free.
+          ibm.ibm_zos_core.zos_volume_free:
+            volumes:
+              - "{{ target_volser }}"
+            device_numbers:
+              - "{{ target_device }}"
+          register: combined_vol
+
+        - name: Inspect output for combined VOLSER and device query.
+          ansible.builtin.debug:
+            msg: "{{ combined_vol }}"
+
+    ##############################################################################
+    # Block 4 – Filter volumes by free space.
+
+    - name: Filter volumes by free space.
+      tags: filter_space
+      block:
+        - name: Find volumes with less than 3 percent free space (online only).
+          ibm.ibm_zos_core.zos_volume_free:
+            filter:
+              percent_free_max: 3
+              status:
+                - online
+          register: low_space_vols
+
+        - name: Inspect volumes with low free space.
+          ansible.builtin.debug:
+            msg: "{{ low_space_vols }}"
+
+        - name: Find volumes with at least 50000 cylinders of free space (online only).
+          ibm.ibm_zos_core.zos_volume_free:
+            filter:
+              free_space_min: 50000
+              unit: cylinders
+              status:
+                - online
+          register: ample_space_vols
+
+        - name: Inspect volumes with ample free space.
+          ansible.builtin.debug:
+            msg: "{{ ample_space_vols }}"
+
+
+    ##############################################################################
+    # Block 5 – Filter volumes by device status and allocation mode.
+
+    - name: Filter volumes by device status and allocation mode.
+      tags: filter_status
+      block:
+        - name: Find volumes that are online and currently allocated (both must be true — status_match all).
+          ibm.ibm_zos_core.zos_volume_free:
+            filter:
+              status:
+                - online
+                - allocated
+              status_match: all
+            volumes:
+              - HFSPP2
+              - IMSCN4
+              - ABCDEF
+          register: online_allocated
+
+        - name: Inspect online and allocated volumes.
+          ansible.builtin.debug:
+            msg: "{{ online_allocated }}"
+
+        - name: Find volumes that are online and permanently resident (both must be true — status_match all).
+          ibm.ibm_zos_core.zos_volume_free:
+            filter:
+              status:
+                - online
+                - permanently_resident
+              status_match: all
+            volumes:
+              - HFSPP6
+              - IMSCN3
+              - ABCDEF
+          register: resident_vols
+
+        - name: Inspect online and permanently resident volumes.
+          ansible.builtin.debug:
+            msg: "{{ resident_vols }}"
+
+        - name: Find cylinder-managed (Extended Address Volume) volumes.
+          ibm.ibm_zos_core.zos_volume_free:
+            filter:
+              cylinder_managed: true
+          register: eav_vols
+
+        - name: Inspect cylinder-managed volumes.
+          ansible.builtin.debug:
+            msg: "{{ eav_vols }}"
+
+        - name: Find online volumes with an indexed VTOC.
+          ibm.ibm_zos_core.zos_volume_free:
+            filter:
+              vtoc_indexed: true
+              status:
+                - online
+            volumes:
+              - HFSPP2
+              - IMSCN3
+              - ABCDEF
+          register: indexed_vtoc_vols
+
+        - name: Inspect online volumes with an indexed VTOC.
+          ansible.builtin.debug:
+            msg: "{{ indexed_vtoc_vols }}"
+
+    ##############################################################################
+    # Block 6 – Filter volumes using status_match: any (OR logic on flags).
+    # Demonstrates status_match: any, which returns volumes where AT LEAST ONE
+    # of the listed status flags is true.
+
+    - name: Filter volumes using status_match any (OR logic on flags).
+      tags: filter_status_any
+      block:
+        - name: Find volumes that are allocated or permanently resident (at least one — status_match any).
+          ibm.ibm_zos_core.zos_volume_free:
+            filter:
+              status:
+                - allocated
+                - permanently_resident
+              status_match: any
+            volumes:
+              - "HFSPP2"
+              - "ABCDEF"
+              - "000000"
+          register: alloc_or_resident
+
+        - name: Inspect volumes that are allocated or permanently resident.
+          ansible.builtin.debug:
+            msg: "{{ alloc_or_resident }}"
+
+    ##############################################################################
+    # Block 7 – Automation example: report volumes running low on space.
+
+    - name: Report volumes running low on free space.
+      tags: automation
+      block:
+        - name: Query online DASD volumes at or below the low-space threshold.
+          ibm.ibm_zos_core.zos_volume_free:
+            filter:
+              percent_free_max: "{{ low_space_threshold }}"
+              status:
+                - online
+          register: online_volumes
+
+        - name: Report the number of volumes at or below {{ low_space_threshold }} percent free.
+          ansible.builtin.debug:
+            msg: "{{ online_volumes.volumes | length }} volume(s) at or below {{ low_space_threshold }}% free."
+
+        - name: Inspect volumes running low on free space.
+          ansible.builtin.debug:
+            msg: "{{ online_volumes.volumes }}"
