@@ -108,7 +108,7 @@
 
     # Show the job ID for IVP job
      - name: Display EQAWIVPT job submission results
-      ansible.builtin.debug:
+       ansible.builtin.debug:
         msg: "Job Submission Result for EQAWIVPT : {{ response.job_id }}"
 
     #######################################
