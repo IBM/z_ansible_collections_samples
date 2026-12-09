@@ -123,7 +123,7 @@
           - RDEFINE STARTED EQAPROF.* STDATA(USER(STCEQA) GROUP(STCGROUP) TRUSTED(NO)) DATA('DEBUG PROFILE SERVICE')
           - SETROPTS RACLIST(STARTED) REFRESH
 
-################################################################ 
+################################################################
     # Secured https communications
 
     # Set ownership and permissions for SSL keystore
@@ -133,14 +133,14 @@
 
 ################################################################
 
-    # Define EQAPROF as a secure z/OS UNIX server and enable it to switch user context 
+    # Define EQAPROF as a secure z/OS UNIX server and enable it to switch user context
 
     # Grant STCEQA permission to be a secure server
     - name: BPX.SERVER
       ibm.ibm_zos_core.zos_tso_command:
         commands:
           - RDEFINE FACILITY BPX.SERVER UACC(NONE)
-          - PERMIT BPX.SERVER CLASS(FACILITY) ID(STCEQA) ACCESS(UPDATE) 
+          - PERMIT BPX.SERVER CLASS(FACILITY) ID(STCEQA) ACCESS(UPDATE)
           - SETROPTS RACLIST(FACILITY) REFRESH
         max_rc: 4
 
@@ -154,8 +154,6 @@
         max_rc: 4
 
 ################################################################
-
- 
     # Start the Debug Profile Service
     - name: Starting EQAPROF command
       ibm.ibm_zos_core.zos_operator:
