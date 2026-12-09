@@ -14,7 +14,9 @@ eqa_path_prefix: "/u/ibmuser/"       # Base path for debugger files (must end wi
 
 # --- PTF Installation Variables ---
 remote_path_relfiles: "/u/ibmuser/SMP/relfiles"  # Temporary RELFILES path
-ptf_file: IBM.HADRXXX.PTF####                     # PTF filename
+ptf_files:                      # PTF filenames in files/ (one or more)
+  - IBM.HADRXXX.PTF####
+  - IBM.HADRXXX.PTF####
 SMP_file: HADRXXX.pax.Z
 # variables used in Configuration.yml
 
@@ -37,16 +39,14 @@ CFGDIR: /u/ibmuser/etc/debug         # Configuration directory
 WRKDIR: /u/ibmuser/var/debug         # Working directory
 JAVADIR: /usr/lpp/java/J17.0_64      # Java installation path
 liberty_dir: /usr/lpp/liberty_zos/current  # Liberty installation path
-liberty_port: ###03                  # Liberty server port
-
+liberty_port: ^^^03                  # Liberty server port
 
 # --- CICS Configuration Variables ---
 CSDPRFX: CICS61.CICS01               # CICS CSD dataset prefix
-dtcn_port: ###01                      # DTCN transaction port
+dtcn_port: ^^^01                      # DTCN transaction port
 cics_region: CICS01                   # CICS region name
-port_internal: ###01                  # Internal debug port
-port_external_secure: ###02           # External secure debug port
-
+port_internal: ^^^01                  # Internal debug port
+port_external_secure: ^^^02           # External secure debug port
 
 # variables used in IMSConfig.yml
 
@@ -68,4 +68,3 @@ EQARMTD: SYS1.PROCLIB(EQARMTD)
 
 # --- Keystore Configuration ---
 keystore: true                        # Enable/disable SSL keystore creation
-

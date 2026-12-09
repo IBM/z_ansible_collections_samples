@@ -6,8 +6,6 @@
   hosts: zos_host
   environment: "{{ environment_vars }}"
   vars_files: "variables.yml"
-  collections:
-    - ibm.ibm_zos_core
   gather_facts: false
 
   tasks:
@@ -17,13 +15,13 @@
 
     # Copy product registration member to PARMLIB
     - name: Copy IFAPRDxx
-      command: dcp
+      ansible.builtin.command: dcp
           {{ eqa_hlq }}.SEQASAMP({{ registration }})
           {{ PARMLIB }}(IFAPRD{{ IFAPRDxx }})
-            
+      changed_when: true
     # Activate product registration in z/OS
     - name: Enable product registration
-      zos_operator:
+      ibm.ibm_zos_core.zos_operator:
         cmd: SET PROD={{ IFAPRDxx }}
 
     #######################################
@@ -32,22 +30,22 @@
 
     # Add SEQAAUTH to APF authorized list
     - name: APF authorize SEQAAUTH
-      zos_operator:
+      ibm.ibm_zos_core.zos_operator:
         cmd: SETPROG APF,ADD,DSN={{ eqa_hlq }}.SEQAAUTH,VOL={{ tvol }}
 
     # Add SEQABMOD to APF authorized list
     - name: APF authorize SEQABMOD
-      zos_operator:
+      ibm.ibm_zos_core.zos_operator:
         cmd: SETPROG APF,ADD,DSN={{ eqa_hlq }}.SEQABMOD,VOL={{ tvol }}
 
     # Add SEQAMOD to APF authorized list
     - name: APF authorize SEQAMOD
-      zos_operator:
+      ibm.ibm_zos_core.zos_operator:
         cmd: SETPROG APF,ADD,DSN={{ eqa_hlq }}.SEQAMOD,VOL={{ tvol }}
 
     # Submit JCL to install debugger SVC
     - name: Install SVC
-      zos_job_submit:
+      ibm.ibm_zos_core.zos_job_submit:
         src: JCLS/EQAWISVC.jcl
         location: local
         use_template: true
@@ -55,13 +53,13 @@
       register: response
 
     # Show the job ID for SVC installation
-    - name: Display job submission results
-      debug:
+    - name: Display SVC install job submission results
+      ansible.builtin.debug:
         msg: "Job Submission Result for EQAWISVC : {{ response.job_id }}"
 
     # Verify SVC installation status
     - name: Display installed SVC
-      zos_tso_command:
+      ibm.ibm_zos_core.zos_tso_command:
         commands:
           - EX '{{ eqa_hlq }}.SEQAEXEC(EQADTSVC)'
 
@@ -71,28 +69,28 @@
 
     # Create RACF profile for authorized debugging
     - name: Establish a profile for the Authorized Debug Facility in the FACILITY class
-      zos_tso_command:
+      ibm.ibm_zos_core.zos_tso_command:
         commands:
           - RDEFINE FACILITY EQADTOOL.AUTHDEBUG UACC(NONE)
         max_rc: 4
 
     # Enable FACILITY class in RACF
     - name: Activate the FACILITY class
-      zos_tso_command:
+      ibm.ibm_zos_core.zos_tso_command:
         commands:
           - SETROPTS GENERIC(FACILITY)
 
     # Grant user access to authorized debug facility
-    - name: Give {{ zosmf_user }} READ permission to the profile
-      zos_tso_command:
+    - name: Give READ permission to the profile for {{ zosmf_user }}
+      ibm.ibm_zos_core.zos_tso_command:
         commands:
           - PERMIT EQADTOOL.AUTHDEBUG CLASS(FACILITY) ID({{ zosmf_user }}) ACCESS(READ)
 
     # Refresh RACF FACILITY class
     - name: Refresh the FACILITY class
-      zos_tso_command:
+      ibm.ibm_zos_core.zos_tso_command:
         commands:
-          -  SETROPTS RACLIST(FACILITY) REFRESH
+          - SETROPTS RACLIST(FACILITY) REFRESH
 
     #######################################
 
@@ -100,7 +98,7 @@
 
     # Submit COBOL V6 IVP job for batch testing
     - name: EQAWIVPT
-      zos_job_submit:
+      ibm.ibm_zos_core.zos_job_submit:
         src: JCLS/EQAWIVPT.jcl
         location: local
         use_template: true
@@ -108,8 +106,8 @@
       register: response
 
     # Show the job ID for IVP job
-    - name: Display job submission results
-      debug:
+    - name: Display EQAWIVPT job submission results
+      ansible.builtin.debug:
         msg: "Job Submission Result for EQAWIVPT : {{ response.job_id }}"
 
     #######################################
@@ -118,7 +116,7 @@
 
     # Display manual steps for permanent configuration
     - name: Manual customization instructions
-      pause:
+      ansible.builtin.pause:
         prompt: "\nAdd SEQALPA to the PARMLIB(LPALSTxx) member:\n
                  \t{{ eqa_hlq }}.SEQALPA({{ tvol }})\n
                  \nAPF authorize the following libraries in the PARMLIB(PROGxx) member:\n
@@ -133,5 +131,3 @@
                  \tF LLA,REFRESH\n
                  \nHit any key to continue"
     #######################################
-
-

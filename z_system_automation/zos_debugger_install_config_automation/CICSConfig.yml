@@ -6,8 +6,6 @@
   hosts: zos_host
   environment: "{{ environment_vars }}"
   vars_files: "variables.yml"
-  collections:
-    - ibm.ibm_zos_core
   gather_facts: false
 
   tasks:
@@ -17,7 +15,7 @@
 
     # Submit JCL to define debugger resources in CICS CSD
     - name: Define and install Debugger resource in the CICS CSD
-      zos_job_submit:
+      ibm.ibm_zos_core.zos_job_submit:
         src: JCLS/EQAWCCSD.jcl
         location: local
         use_template: true
@@ -26,8 +24,8 @@
       register: response
 
     # Show the job ID for CSD update
-    - name: Display job submission results
-      debug:
+    - name: Display CSD update job submission results
+      ansible.builtin.debug:
         msg: "Job Submission Result for EQAWIVCT : {{ response.job_id }}"
 
     #######################################
@@ -36,7 +34,7 @@
 
     # Submit COBOL V6 IVP job
     - name: EQAWIVCT
-      zos_job_submit:
+      ibm.ibm_zos_core.zos_job_submit:
         src: JCLS/EQAWIVCT.jcl
         location: local
         use_template: true
@@ -44,13 +42,13 @@
       register: response
 
     # Show the job ID for IVP job
-    - name: Display job submission results
-      debug:
+    - name: Display EQAWIVCT job submission results
+      ansible.builtin.debug:
         msg: "Job Submission Result for EQAWIVCT : {{ response.job_id }}"
 
     # Display manual configuration steps for CICS
     - name: Execution instructions
-      pause:
+      ansible.builtin.pause:
         prompt: |
           Ensure the following data sets are added to the DFHRPL DD in your CICS region:
                {{ zosmf_user }}.EQAIVP.LOADPDSE
@@ -75,4 +73,3 @@
 
           Hit Enter key to continue
     #######################################
-

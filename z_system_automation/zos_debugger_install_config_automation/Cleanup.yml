@@ -6,8 +6,6 @@
   hosts: zos_host
   environment: "{{ environment_vars }}"
   vars_files: "variables.yml"
-  collections:
-    - ibm.ibm_zos_core
   gather_facts: false
 
   tasks:
@@ -17,22 +15,23 @@
 
     # Delete temporary RELFILES directory
     - name: Remove RELFILES
-      shell: rm -rf {{ remote_path_relfiles }}
+      ansible.builtin.command: rm -rf {{ remote_path_relfiles }}
+      changed_when: true
 
     # Stop the Debug Profile Service and Remote Debug Service
-    - name: stopping EQAPROF
+    - name: Stopping EQAPROF
       ibm.ibm_zos_core.zos_operator:
         cmd: P EQAPROF1
 
-    - name: stopping EQARMTD
+    - name: Stopping EQARMTD
       ibm.ibm_zos_core.zos_operator:
         cmd: P EQARMTD
-        wait_time_s: 5
+        wait_time: 5
 
     # Test if a ZFS filesystem was created
 
-    - name: Filesystem {{ eqa_hlq }}.ZFS exists?
-      zos_stat:
+    - name: Check if filesystem exists for {{ eqa_hlq }}
+      ibm.ibm_zos_core.zos_stat:
         name: "{{ eqa_hlq }}.ZFS"
         type: aggregate
       register: filesystem
@@ -40,7 +39,7 @@
     # Unmount ZFS filesystem if it was created
 
     - name: Unmount a filesystem if {{ eqa_hlq }}
-      zos_mount:
+      ibm.ibm_zos_core.zos_mount:
         src: "{{ eqa_hlq }}.ZFS"
         path: "{{ eqa_path_prefix }}usr/lpp/IBM/debug"
         fs_type: zfs
@@ -49,19 +48,20 @@
 
     # Delete debugger USS directories
     - name: Remove Debugger files in zFS
-      shell: su -s root -c 'rm -rf {{ eqa_path_prefix }}usr/lpp/IBM/debug' ;
+      ansible.builtin.shell: su -s root -c 'rm -rf {{ eqa_path_prefix }}usr/lpp/IBM/debug' ;
              su -s root -c 'rm -rf {{ CFGDIR }}' ;
              su -s root -c 'rm -rf {{ WRKDIR }}'
+      changed_when: true
 
     # remove STC userids and group
 
     # Remove STCEQA, STCEQA2 users and STCGROUP
     - name: Delete STC group and ids
-      zos_tso_command:
+      ibm.ibm_zos_core.zos_tso_command:
         commands:
-          -  DELUSER STCEQA
-          -  DELUSER STCEQA2
-          -  DELGROUP STCGROUP
+          - DELUSER STCEQA
+          - DELUSER STCEQA2
+          - DELGROUP STCGROUP
         max_rc: 8
 
     # remove started task PROCs
@@ -69,18 +69,18 @@
     # Remove RACF profiles for EQAPROF and EQARMTD
     - name: Delete started task PROCs
 
-      zos_tso_command:
+      ibm.ibm_zos_core.zos_tso_command:
         commands:
-          -  RDELETE STARTED EQAPROF.*
-          -  RDELETE STARTED EQARMTD.*
-          -  SETROPTS RACLIST(STARTED) REFRESH
+          - RDELETE STARTED EQAPROF.*
+          - RDELETE STARTED EQARMTD.*
+          - SETROPTS RACLIST(STARTED) REFRESH
         max_rc: 8
 
     # remove SMP artifacts
 
     # Delete all SMP/E and product datasets
     - name: Remove Debugger files in MVS
-      zos_tso_command:
+      ibm.ibm_zos_core.zos_tso_command:
         commands:
           - DELETE '{{ smphlq }}.CSI'
           - DELETE '{{ smphlq }}.SMPLOG'
@@ -102,7 +102,6 @@
           - DELETE '{{ zosmf_user }}.IBM.HADRH00.F10'
           - DELETE '{{ zosmf_user }}.IBM.HADRH00.F11'
           - DELETE '{{ zosmf_user }}.IBM.HADRH00.SMPMCS'
-          - DELETE '{{ zosmf_user }}.{{ ptf_file }}'
           - DELETE '{{ eqa_hlq }}.AEQAEXEC'
           - DELETE '{{ eqa_hlq }}.AEQAMENP'
           - DELETE '{{ eqa_hlq }}.AEQAMENU'
@@ -130,3 +129,10 @@
           - DELETE '{{ eqa_hlq }}.ZFS'
         max_rc: 8
 
+    # Delete the uploaded PTF datasets (one per entry in ptf_files)
+    - name: Remove PTF datasets {{ item }}
+      loop: "{{ ptf_files }}"
+      ibm.ibm_zos_core.zos_tso_command:
+        commands:
+          - DELETE '{{ zosmf_user }}.{{ item | upper }}'
+        max_rc: 8
