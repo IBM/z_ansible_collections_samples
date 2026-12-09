@@ -190,7 +190,6 @@
 
 - name: Run IMSConfig playbook
   import_playbook: IMSConfig.yml
-  
 - name: IMS Config Complete
   hosts: localhost
   gather_facts: false
