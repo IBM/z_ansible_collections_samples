@@ -19,7 +19,6 @@
           {{ eqa_hlq }}.SEQASAMP({{ registration }})
           {{ PARMLIB }}(IFAPRD{{ IFAPRDxx }})
       changed_when: true
-      
     # Activate product registration in z/OS
     - name: Enable product registration
       ibm.ibm_zos_core.zos_operator:
