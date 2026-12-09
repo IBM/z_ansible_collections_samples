@@ -51,7 +51,7 @@
         src: JCLS/APPLY.jcl
         location: local
         use_template: true
-        wait_time: 60   
+        wait_time: 60
       register: response2
     # Show the job ID for APPLY step
     - name: Display APPLY job submission results
