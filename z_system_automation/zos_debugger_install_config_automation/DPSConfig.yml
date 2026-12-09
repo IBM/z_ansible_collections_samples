@@ -23,7 +23,6 @@
         force: true
 
 #########################################################
- 
     # Customize configuration files
 
     # Submit job to create DPS configuration files
@@ -32,7 +31,6 @@
         src: JCLS/EQAPRFSU.jcl
         location: local
         use_template: true
-        
       register: response
 
     # Show the job ID for configuration setup
@@ -108,7 +106,6 @@
           - RDEFINE STARTED ** STDATA(USER(=MEMBER) GROUP(STCGROUP) TRACE(YES))
           - SETROPTS CLASSACT(STARTED) RACLIST(STARTED)
         max_rc: 4
-    
     # Create STCGROUP and STCEQA user for DPS
     - name: Create STC group and id to run DPS
       ibm.ibm_zos_core.zos_tso_command:
@@ -119,7 +116,6 @@
             OMVS(AUTOUID HOME('/tmp') PROGRAM('/bin/sh') ASSIZEMAX(2147483647) )
             DATA('IBM z/OS Debugger')
         max_rc: 8
-        
     # Define EQAPROF as a started task in RACF
     - name: Define the EQAPROF started task.
       ibm.ibm_zos_core.zos_tso_command:
