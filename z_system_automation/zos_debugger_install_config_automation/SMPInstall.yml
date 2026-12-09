@@ -130,7 +130,7 @@
 
     # Notify user that step was skipped
     - name: Step 5 skipped message
-      debug:
+      ansible.builtin.debug:
         msg: "Step 5 (EQAWZFS) skipped by user"
       when: not (run_step5 | bool)
 
