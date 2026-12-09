@@ -107,8 +107,8 @@
       register: response
 
     # Show the job ID for IVP job
-     - name: Display EQAWIVPT job submission results
-       ansible.builtin.debug:
+    - name: Display EQAWIVPT job submission results
+      ansible.builtin.debug:
         msg: "Job Submission Result for EQAWIVPT : {{ response.job_id }}"
 
     #######################################
@@ -132,5 +132,3 @@
                  \tF LLA,REFRESH\n
                  \nHit any key to continue"
     #######################################
-
-
