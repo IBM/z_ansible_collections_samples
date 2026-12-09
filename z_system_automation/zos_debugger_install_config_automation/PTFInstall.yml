@@ -6,8 +6,6 @@
   hosts: zos_host
   environment: "{{ environment_vars }}"
   vars_files: "variables.yml"
-  collections:
-    - ibm.ibm_zos_core
   gather_facts: false
 
   tasks:
@@ -42,7 +40,6 @@
         wait_time: 60
         
       register: response1
-
     # Show the job ID for RECEIVE step
     - name: Display RECEIVE job submission results
       ansible.builtin.debug:
@@ -59,7 +56,6 @@
         wait_time: 60
         
       register: response2
-
     # Show the job ID for APPLY step
     - name: Display APPLY job submission results
       ansible.builtin.debug:
@@ -77,12 +73,9 @@
         wait_time: 60
         
       register: response3
-
     # Show the job ID for ACCEPT step
     - name: Display ACCEPT job submission results
       ansible.builtin.debug:
         msg: "Job Submission Result for Step 3 : {{ response3.job_id }}"
 
 ########################################################
-
-
