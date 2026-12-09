@@ -123,14 +123,13 @@
           - RDEFINE STARTED EQAPROF.* STDATA(USER(STCEQA) GROUP(STCGROUP) TRUSTED(NO)) DATA('DEBUG PROFILE SERVICE')
           - SETROPTS RACLIST(STARTED) REFRESH
 
-################################################################
-    
+################################################################ 
     # Secured https communications
 
     # Set ownership and permissions for SSL keystore
     - name: Change keystore file permissions
-      raw:  "chown STCEQA:STCGROUP {{ CFGDIR }}/keystore.p12 && chmod 640 {{ CFGDIR }}/keystore.p12"
-      become: true
+      ansible.builtin.raw: "chown STCEQA:STCGROUP {{ CFGDIR }}/keystore.p12 && chmod 640 {{ CFGDIR }}/keystore.p12"
+      changed_when: true
 
 ################################################################
 
