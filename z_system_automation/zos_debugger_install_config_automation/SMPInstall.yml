@@ -34,7 +34,7 @@
 
     # Submit job to unzip product files
     - name: Step 1 - Unzip - UNZIP
-      zos_job_submit:
+      ibm.ibm_zos_core.zos_job_submit:
         src: JCLS/UNZIP.jcl
         location: local
         use_template: true
@@ -89,7 +89,7 @@
         src: JCLS/EQAWALOC.jcl
         location: local
         use_template: true
-        wait_time_s: 60
+        wait_time: 60
 
       register: response4
 
@@ -114,16 +114,16 @@
 
     # Submit job to create and mount zFS file system
     - name: Step 5 - EQAWZFS
-      ansible.builtin.zos_job_submit:
+      ibm.ibm_zos_core.zos_job_submit:
         src: JCLS/EQAWZFS.jcl
         location: local
         use_template: true
-        wait_time_s: 60
+        wait_time: 60
       register: response5
       when: run_step5 | bool
 
     # Show the job ID for zFS creation
-   - name: Display EQAWZFS job submission results
+    - name: Display EQAWZFS job submission results
       ansible.builtin.debug:
         msg: "Job Submission Result for Step 5 : {{ response5.job_id }}"
       when: run_step5 | bool
@@ -147,7 +147,7 @@
       register: response6
 
     # Show the job ID for directory creation
-   - name: Display EQAWMKD job submission results
+    - name: Display EQAWMKD job submission results
       ansible.builtin.debug:
         msg: "Job Submission Result for Step 6 : {{ response6.job_id }}"
 
