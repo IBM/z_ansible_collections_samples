@@ -83,14 +83,13 @@
     - name: "Create STC group and id to run RDS"
       ibm.ibm_zos_core.zos_tso_command:
         commands:
-          - ADDUSER STCEQA2 DFLTGRP(STCGROUP) NOPASSWORD NAME('REMOTE DEBUG SERVICE') OMVS(AUTOUID HOME('/tmp') PROGRAM('/bin/sh')) DATA('IBM z/OS Debugger') 
+          - ADDUSER STCEQA2 DFLTGRP(STCGROUP) NOPASSWORD NAME('REMOTE DEBUG SERVICE') OMVS(AUTOUID HOME('/tmp') PROGRAM('/bin/sh')) DATA('IBM z/OS Debugger')
         max_rc: 8
-      
     # Define EQARMTD as a started task in RACF
     - name: "Define the EQARMTD started task"
       ibm.ibm_zos_core.zos_tso_command:
         commands:
-          - RDEFINE STARTED EQARMTD.* STDATA(USER(STCEQA2) GROUP(STCGROUP) TRUSTED(NO)) DATA('REMOTE DEBUG SERVICE') 
+          - RDEFINE STARTED EQARMTD.* STDATA(USER(STCEQA2) GROUP(STCGROUP) TRUSTED(NO)) DATA('REMOTE DEBUG SERVICE')
           - SETROPTS RACLIST(STARTED) REFRESH
         max_rc: 8
 
