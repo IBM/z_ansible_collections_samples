@@ -12,15 +12,16 @@
   tasks:
     # Show installation start message
     - name: Display start message
-      debug:
+      ansible.builtin.debug:
         msg: "Starting z/OS Debugger installation and configuration process..."
 
     # Announce cleanup step
     - name: Step 1 - Cleanup
-      debug:
+      ansible.builtin.debug:
         msg: "Executing Cleanup.yml..."
 
-- import_playbook: Cleanup.yml
+- name: Run Cleanup playbook
+  import_playbook: Cleanup.yml
 
 - name: Cleanup Complete
   hosts: localhost
@@ -28,7 +29,7 @@
   tasks:
     # Confirm cleanup finished
     - name: Cleanup completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ Cleanup completed successfully"
 
 - name: Step 2 - SMP Install
@@ -37,10 +38,11 @@
   tasks:
     # Announce SMP/E installation step
     - name: SMP Install starting
-      debug:
+      ansible.builtin.debug:
         msg: "Executing SMPInstall.yml..."
 
-- import_playbook: SMPInstall.yml
+- name: Run SMPInstall playbook
+  import_playbook: SMPInstall.yml
 
 - name: SMP Install Complete
   hosts: localhost
@@ -48,7 +50,7 @@
   tasks:
     # Confirm SMP/E installation finished
     - name: SMP Install completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ SMP Install completed successfully"
 
 - name: Step 3 - PTF Install
@@ -57,10 +59,11 @@
   tasks:
     # Announce PTF installation step
     - name: PTF Install starting
-      debug:
+      ansible.builtin.debug:
         msg: "Executing PTFInstall.yml..."
 
-- import_playbook: PTFInstall.yml
+- name: Run PTFInstall playbook
+  import_playbook: PTFInstall.yml
 
 - name: PTF Install Complete
   hosts: localhost
@@ -68,7 +71,7 @@
   tasks:
     # Confirm PTF installation finished
     - name: PTF Install completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ PTF Install completed successfully"
 
 - name: Step 4 - Configuration
@@ -77,10 +80,11 @@
   tasks:
     # Announce configuration step
     - name: Configuration starting
-      debug:
+      ansible.builtin.debug:
         msg: "Executing Configuration.yml..."
 
-- import_playbook: Configuration.yml
+- name: Run Configuration playbook
+  import_playbook: Configuration.yml
 
 - name: Configuration Complete
   hosts: localhost
@@ -88,7 +92,7 @@
   tasks:
     # Confirm configuration finished
     - name: Configuration completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ Configuration completed successfully"
 
 - name: Step 5 - DPS Config
@@ -97,10 +101,11 @@
   tasks:
     # Announce Debug Profile Service configuration step
     - name: DPS Config starting
-      debug:
+      ansible.builtin.debug:
         msg: "Executing DPSConfig.yml..."
 
-- import_playbook: DPSConfig.yml
+- name: Run DPSConfig playbook
+  import_playbook: DPSConfig.yml
 
 - name: DPS Config Complete
   hosts: localhost
@@ -108,7 +113,7 @@
   tasks:
     # Confirm DPS configuration finished
     - name: DPS Config completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ DPS Config completed successfully"
 
 - name: Step 6 - CICS Config
@@ -117,10 +122,11 @@
   tasks:
     # Announce CICS configuration step
     - name: CICS Config starting
-      debug:
+      ansible.builtin.debug:
         msg: "Executing CICSConfig.yml..."
 
-- import_playbook: CICSConfig.yml
+- name: Run CICSConfig playbook
+  import_playbook: CICSConfig.yml
 
 - name: CICS Config Complete
   hosts: localhost
@@ -128,7 +134,7 @@
   tasks:
     # Confirm CICS configuration finished
     - name: CICS Config completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ CICS Config completed successfully"
 
 - name: Step 7 - Keystore Creation
@@ -137,10 +143,11 @@
   tasks:
     # Announce keystore creation step
     - name: Keystore Creation starting
-      debug:
+      ansible.builtin.debug:
         msg: "Executing KeystoreCreation.yml..."
 
-- import_playbook: KeystoreCreation.yml
+- name: Run KeystoreCreation playbook
+  import_playbook: KeystoreCreation.yml
 
 - name: Keystore Creation Complete
   hosts: localhost
@@ -148,7 +155,7 @@
   tasks:
     # Confirm keystore creation finished
     - name: Keystore Creation completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ Keystore Creation completed successfully"
 
 - name: Step 8 - RDS Config
@@ -157,10 +164,11 @@
   tasks:
     # Announce Remote Debug Service configuration step
     - name: RDS Config starting
-      debug:
+      ansible.builtin.debug:
         msg: "Executing RDSConfig.yml..."
 
-- import_playbook: RDSConfig.yml
+- name: Run RDSConfig playbook
+  import_playbook: RDSConfig.yml
 
 - name: RDS Config Complete
   hosts: localhost
@@ -168,7 +176,7 @@
   tasks:
     # Confirm RDS configuration finished
     - name: RDS Config completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ RDS Config completed successfully"
 
 - name: Step 9 - IMS Config
@@ -177,18 +185,19 @@
   tasks:
     # Announce IMS configuration step
     - name: IMS Config starting
-      debug:
+      ansible.builtin.debug:
         msg: "Executing IMSConfig.yml..."
 
-- import_playbook: IMSConfig.yml
-
+- name: Run IMSConfig playbook
+  import_playbook: IMSConfig.yml
+  
 - name: IMS Config Complete
   hosts: localhost
   gather_facts: false
   tasks:
     # Confirm IMS configuration finished
     - name: IMS Config completed
-      debug:
+      ansible.builtin.debug:
         msg: "✓ IMS Config completed successfully"
 
 - name: Installation Complete
@@ -197,7 +206,7 @@
   tasks:
     # Display final completion summary
     - name: Display completion message
-      pause:
+      ansible.builtin.pause:
         seconds: 1
         prompt: |
           ========================================
