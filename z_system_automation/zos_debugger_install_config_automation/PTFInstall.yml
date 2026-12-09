@@ -29,16 +29,14 @@
         is_binary: true
         force: true
 
-#######################################################
-    
+#######################################################  
     # Submit SMP/E RECEIVE job to load PTF
     - name: Step 1  - RECEIVE
       ibm.ibm_zos_core.zos_job_submit:
         src: JCLS/RECEIVE.jcl
         location: local
         use_template: true
-        wait_time: 60
-        
+        wait_time: 60  
       register: response1
     # Show the job ID for RECEIVE step
     - name: Display RECEIVE job submission results
@@ -53,8 +51,7 @@
         src: JCLS/APPLY.jcl
         location: local
         use_template: true
-        wait_time: 60
-        
+        wait_time: 60   
       register: response2
     # Show the job ID for APPLY step
     - name: Display APPLY job submission results
@@ -71,7 +68,6 @@
         use_template: true
         max_rc: 4
         wait_time: 60
-        
       register: response3
     # Show the job ID for ACCEPT step
     - name: Display ACCEPT job submission results
